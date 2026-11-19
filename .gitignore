@@ -11,3 +11,4 @@ wheels/
 
 # lab files
 labs/
+.databricks/

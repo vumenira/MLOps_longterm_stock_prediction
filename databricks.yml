@@ -1,0 +1,21 @@
+bundle:
+  name: stock_quantiles
+
+include:
+  - resources/*.yml
+
+artifacts:
+  default:
+    type: whl
+    build: uv build --wheel
+    path: .
+
+variables:
+  catalog:
+    description: Unity Catalog catalog that holds all our schemas
+    default: stocks
+
+targets:
+  dev:
+    mode: development
+    default: true

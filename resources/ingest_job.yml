@@ -1,0 +1,32 @@
+resources:
+  jobs:
+    ingest:
+      name: ingest
+
+      parameters:
+        - name: batch_start
+          default: "2026-10-01"
+        - name: batch_end
+          default: "2026-11-01"
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"
+            dependencies:
+              - ../dist/*.whl
+              - yfinance==1.8.0
+
+      tasks:
+        - task_key: extract
+          environment_key: default
+          spark_python_task:
+            python_file: ../jobs/extract.py
+            parameters:
+              - --raw-dir
+              # Schema name comes from the bundle: in dev mode it is prefixed (dev_<user>_bronze).
+              - /Volumes/${var.catalog}/${resources.schemas.bronze.name}/${resources.volumes.raw.name}
+              - --batch-start
+              - "{{job.parameters.batch_start}}"
+              - --batch-end
+              - "{{job.parameters.batch_end}}"

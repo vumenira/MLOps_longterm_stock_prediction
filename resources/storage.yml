@@ -1,0 +1,21 @@
+resources:
+  schemas:
+    bronze:
+      catalog_name: ${var.catalog}
+      name: bronze
+      comment: Raw data exactly as received from the sources
+    silver:
+      catalog_name: ${var.catalog}
+      name: silver
+      comment: Cleaned, typed rows
+    gold:
+      catalog_name: ${var.catalog}
+      name: gold
+      comment: Feature table and predictions
+
+  volumes:
+    raw:
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.bronze.name}
+      name: raw
+      comment: Raw files per source and batch, for example prices/batch_start=2026-10-01/
