@@ -452,6 +452,7 @@ source = { editable = "." }
 dependencies = [
     { name = "pandas" },
     { name = "pyarrow" },
+    { name = "requests" },
     { name = "yfinance" },
 ]
 
@@ -465,6 +466,7 @@ dev = [
 requires-dist = [
     { name = "pandas", specifier = ">=2.2" },
     { name = "pyarrow", specifier = ">=15" },
+    { name = "requests", specifier = ">=2.34.2" },
     { name = "yfinance", specifier = "==1.8.0" },
 ]
 
