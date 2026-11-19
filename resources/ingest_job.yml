@@ -57,9 +57,21 @@ resources:
               - --batch-start
               - "{{job.parameters.batch_start}}"
 
-        - task_key: load
+        - task_key: quality_check
           depends_on:
             - task_key: transform
+          environment_key: default
+          spark_python_task:
+            python_file: ../jobs/quality_check.py
+            parameters:
+              - --raw-dir
+              - /Volumes/${var.catalog}/${resources.schemas.bronze.name}/${resources.volumes.raw.name}
+              - --batch-start
+              - "{{job.parameters.batch_start}}"
+
+        - task_key: load
+          depends_on:
+            - task_key: quality_check
           environment_key: default
           spark_python_task:
             python_file: ../jobs/load.py
