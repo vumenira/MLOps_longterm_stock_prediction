@@ -20,7 +20,8 @@ def fiscal_year_snapshots(fundamentals: pd.DataFrame) -> pd.DataFrame:
     wide = fy.pivot_table(
         index=["ticker", "period_end"], columns="metric", values="value"
     ).reset_index()
-    wide["filed"] = fy.groupby(["ticker", "period_end"])["filed"].max().to_numpy()
+    filed = fy.groupby(["ticker", "period_end"], as_index=False)["filed"].max()
+    wide = wide.merge(filed, on=["ticker", "period_end"])
     wide = wide.sort_values(["ticker", "period_end"])
     wide["revenue_growth_yoy"] = wide.groupby("ticker")["revenue"].pct_change()
     wide["net_margin"] = wide["net_income"] / wide["revenue"]
@@ -37,7 +38,7 @@ def fiscal_year_snapshots(fundamentals: pd.DataFrame) -> pd.DataFrame:
                 "net_margin",
             ]
         ]
-        .assign(filed=lambda df: pd.to_datetime(df["filed"]))
+        .assign(filed=lambda df: pd.to_datetime(df["filed"]).astype("datetime64[ns]"))
         .sort_values(["ticker", "filed"])
         .reset_index(drop=True)
     )
