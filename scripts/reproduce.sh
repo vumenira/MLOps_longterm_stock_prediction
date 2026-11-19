@@ -9,9 +9,8 @@ echo "model version $VERSION was built by commit $COMMIT"
 
 WORKTREE=$(mktemp -d)/reproduce
 git worktree add --detach "$WORKTREE" "$COMMIT" >/dev/null
-cp -r .databricks/bundle "$WORKTREE/.databricks/" 2>/dev/null || {
-  mkdir -p "$WORKTREE/.databricks" && cp -r .databricks/bundle "$WORKTREE/.databricks/"
-}
+mkdir -p "$WORKTREE/.databricks/bundle/dev"
+cp .databricks/bundle/dev/variable-overrides.json "$WORKTREE/.databricks/bundle/dev/"
 trap 'git worktree remove --force "$WORKTREE"; databricks bundle deploy >/dev/null' EXIT
 
 (cd "$WORKTREE" && databricks bundle deploy && \
