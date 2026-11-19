@@ -27,7 +27,7 @@ def fetch_prices(tickers: list[str], start: str, end: str) -> pd.DataFrame:
     )
 
     long = (
-        raw.stack(level="Ticker")
+        raw.stack(level="Ticker", future_stack=True)
         .reset_index()
         .rename(columns=lambda c: c.lower().replace(" ", "_"))
         # yfinance does not raise for an unknown ticker, it returns rows of NaN.
