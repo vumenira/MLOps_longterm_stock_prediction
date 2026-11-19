@@ -18,8 +18,38 @@ PRICE_FEATURES = [
 
 
 def price_features(prices: pd.DataFrame) -> pd.DataFrame:
-    """One row per (ticker, date) of the stocks (not the benchmark), PRICE_FEATURES."""
-    raise NotImplementedError
+    df = prices.sort_values(['ticker', 'date']).copy()
+    by_ticker = df.groupby('ticker')
+    price = by_ticker['adj_close']
+
+    for name, days in TRADING_DAYS.items():
+        df[f'ret_{name}'] = price.pct_change(days)
+
+    daily_return = price.pct_change()
+    df['vol_60d'] = daily_return.groupby(df['ticker']).transform(
+        lambda r: r.rolling(60).std()
+    )
+
+    peak = price.transform(lambda p: p.rolling(252, min_periods=1).max())
+    drawdown = df["adj_close"] / peak - 1
+    df["max_drawdown_12m"] = drawdown.groupby(df["ticker"]).transform(
+        lambda d: d.rolling(252).min()
+    )
+
+    df["dollar_volume_20d"] = (
+        (df["close"] * df["volume"])
+        .groupby(df["ticker"])
+        .transform(lambda v: v.rolling(20).mean())
+    )
+
+    benchmark = df.loc[df["ticker"] == BENCHMARK, ["date", "ret_3m", "ret_12m"]]
+    df = df[df["ticker"] != BENCHMARK].merge(
+        benchmark, on="date", how="left", suffixes=("", "_benchmark")
+    )
+    df["rel_ret_3m"] = df["ret_3m"] - df["ret_3m_benchmark"]
+    df["rel_ret_12m"] = df["ret_12m"] - df["ret_12m_benchmark"]
+
+    return df[["ticker", "date", *PRICE_FEATURES]].reset_index(drop=True)
 
 
 if __name__ == "__main__":
