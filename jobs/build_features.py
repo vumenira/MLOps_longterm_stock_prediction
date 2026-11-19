@@ -31,6 +31,11 @@ def main() -> None:
         .option("mergeSchema", "true")
         .saveAsTable(table)
     )
+    spark.sql(
+        f"ALTER TABLE {table} SET TBLPROPERTIES ("
+        "'delta.deletedFileRetentionDuration' = 'interval 365 days', "
+        "'delta.logRetentionDuration' = 'interval 365 days')"
+    )
     print(f"{table}: {len(features)} rows, version {FEATURE_VERSION}")
 
 

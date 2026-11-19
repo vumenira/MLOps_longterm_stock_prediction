@@ -2,18 +2,73 @@
 
 Investors who hold stocks for months need to know not only the expected return of a stock but how uncertain it is.
 This project builds an ML system that predicts the 10th, 25th, 50th, 75th and 90th percentiles of a stock's 6-month return relative to the S&P 500, from price history and SEC filings.
-The predictions are produced for about 500 large US stocks and served to a portfolio analyst, together with the top features behind each forecast.
+The predictions are produced for large US stocks (a 12-stock sample in Lab 2) and served to a portfolio analyst, together with the top features behind each forecast.
 Because the true return is only known 6 months after each prediction, the system monitors feature drift, interval width and, as labels mature, quantile coverage.
 The goal of the course project is not a profitable model but a reproducible, integrated and observed system, built over five labs (design, pipelines, LLM component, serving and monitoring, agent).
 
 Design document: [docs/design.md](docs/design.md)
 
-## Quick start
+## Platform
 
+Everything runs on **Databricks Free Edition**, deployed from this repository as a Databricks Asset Bundle ([databricks.yml](databricks.yml), [resources/](resources/)). The pipeline logic is plain Python in [src/](src/); Databricks jobs only call it. Why Databricks instead of the course's local stack: [design.md 6.1, 7.1](docs/design.md).
+
+| Course reference | Here |
+| --- | --- |
+| DVC + MinIO | Delta table versions (time travel) and a UC Volume for raw files |
+| Airflow DAG | Lakeflow job `ingest` |
+| MLflow server (PostgreSQL + MinIO) | Managed MLflow + Unity Catalog model registry |
+
+## Reproduce from a clean clone
+
+Prerequisites:
+- [uv](https://docs.astral.sh/uv/);
+- the [Databricks CLI](https://docs.databricks.com/dev-tools/cli/install.html) (v1.26 or newer);
+- a Databricks Free Edition workspace;
+- on macOS, `brew install libomp` for LightGBM.
+
+```bash
+make setup                                   # Python environment from uv.lock
+databricks auth login --host <workspace-url>
+# In the workspace SQL editor, once:  CREATE CATALOG stocks;
+mkdir -p .databricks/bundle/dev
+echo '{"sec_user_agent": "<your name> <your email>"}' > .databricks/bundle/dev/variable-overrides.json
+
+make deploy                                  # schemas, volume, jobs, MLflow experiment
+make ingest BATCH_START=2000-01-01 BATCH_END=2026-10-01   # backfill, about 3 minutes
+make ingest BATCH_START=2026-10-01 BATCH_END=2026-11-01   # one monthly batch
+make train                                   # logs and registers both models
+make promote VERSION=<baseline version> REASON="lowest validation pinball loss"
+make reproduce VERSION=<version>             # rebuilds a registered version and compares
 ```
-make setup   # install the pinned environment (uv)
-make lint    # run ruff
+
+In development mode, the bundle prefixes the schema names with your user, for example `stocks.dev_<user>_silver`.
+
+### Data versioning
+
+The raw data is not committed; Yahoo and SEC terms do not allow redistribution. A clean clone gets it with `make ingest`, which pulls the batch from the sources.
+
+| Layer | Where | What is kept |
+| --- | --- | --- |
+| Bronze | UC Volume `bronze.raw/<source>/batch_start=<date>/` | Raw Parquet of each batch |
+| Silver | Delta `silver.prices`, `silver.fundamentals` | Cleaned, typed rows |
+| Gold | Delta `gold.features` | Features, one row per ticker per day, with `feature_version` |
+
+The **data version identifier** is the Delta version of the tables a model was trained on, stored as the tag `data_version` on the MLflow run and the model version. An example is `gold.features@v3;silver.prices@v9`. To read it back:
+
+```sql
+SELECT count(*) FROM stocks.dev_<user>_gold.features VERSION AS OF 3;   -- 79,970 rows
 ```
+
+A re-pull from Yahoo is not byte-identical over time, because Yahoo recomputes `adj_close` after every dividend. That is why models point at Delta versions, not at a re-download. Both tables keep old versions for 365 days.
+
+What arrives (row counts are the checksum the pipeline prints):
+
+| Batch | Prices | Filings (raw facts) |
+| --- | --- | --- |
+| 2000-01-01 .. 2026-10-01 | 86,276 rows, 13 tickers | 11,244 |
+| 2026-10-01 .. 2026-11-01 | 286 rows, 13 tickers | 86 |
+
+The data is small (about 3 MB for all history), so it is not sampled. The universe is a hand-picked 12-stock sample of the S&P 500: large companies across 7 sectors, in [universe.csv](src/mlops_longterm_stock_prediction/data/universe.csv).
 
 ## Data pipeline (Lab 2)
 
@@ -56,9 +111,57 @@ Run history (the red `quality_check` is the broken batch; the two earlier red `l
 
 ![Runs history](docs/img/runs_history.png)
 
+## Models (Lab 2)
+
+Split by time, with purged boundaries ([design.md 5.4](docs/design.md)):
+- train 2010–2021;
+- validation 2022-01 to 2023-06;
+- test 2023-07 to 2026-04.
+
+The metric is the mean pinball loss over the quantiles 0.1, 0.25, 0.5, 0.75 and 0.9; lower is better. Coverage is the share of realized returns below each predicted quantile; ideally it equals the quantile.
+
+| Model | Validation pinball | Test pinball | Test coverage q10 / q50 / q90 |
+| --- | --- | --- | --- |
+| Rule: 12-month momentum buckets (v3, `champion`) | **0.0510** | **0.0514** | 0.16 / 0.57 / 0.90 |
+| LightGBM, one model per quantile (v4) | 0.0528 | 0.0515 | 0.16 / 0.57 / 0.87 |
+
+**The rule beats the model.** Six-month excess returns are close to unpredictable, and 12 stocks with overlapping labels give a small effective sample. Details and the missed q10 coverage target are in [design.md 7.2](docs/design.md).
+
+### Tracking, registry and lineage
+
+- The `train` job ([jobs/train.py](jobs/train.py)) logs each model as a run in the MLflow experiment `stock_quantiles`: parameters, metrics, the config file, the model, and the tags `git_commit` and `data_version`.
+- It registers both models as versions of `stocks.dev_<user>_gold.excess_return_quantiles` in Unity Catalog, with the same tags.
+- It puts the alias `challenger` on the version with the best validation score. `make promote` moves `champion` by hand and records the reason as a tag.
+
+![MLflow runs](docs/img/mlflow_runs.png)
+
+![Registered model](docs/img/registered_model.png)
+
+### One command reproduces a registered version
+
+```bash
+make reproduce VERSION=3
+```
+
+[scripts/reproduce.sh](scripts/reproduce.sh) does the following:
+1. Reads `git_commit` from the model version.
+2. Checks out that commit in a temporary git worktree and deploys it.
+3. Runs the `reproduce` job. It reads the same Delta versions and the logged config, retrains, and compares the test pinball loss with the logged one. The tolerance is a relative 0.1%, which covers float differences between library builds. LightGBM runs deterministic and single-threaded.
+4. Redeploys the current code.
+
+```
+version 3 (baseline_momentum): original 0.051402, reproduced 0.051402, relative difference 0.00e+00
+version 4 (lightgbm_quantile): original 0.051453, reproduced 0.051453, relative difference 0.00e+00
+```
+
 ## Maturity scorecard
 
 | Property | Evidence a reviewer checks | Added in |
 | --- | --- | --- |
 | Repository reproducible from a clean clone | CI is green; `make setup` and `make lint` succeed on a fresh clone | Lab 1 |
 | Design document exists and is current | `docs/design.md` follows the template, every section filled or marked as an assumption | Lab 1 |
+| Data versioned | `make ingest` pulls the raw data on a clean clone; models point at Delta table versions (`data_version` tag), readable with `VERSION AS OF` | Lab 2 |
+| Pipeline idempotent | The same interval run twice gives identical row counts, [above](#idempotency) | Lab 2 |
+| Quality gate present | A corrupted batch fails `quality_check` and skips `load`, [screenshot](docs/img/quality_gate_failed.png) | Lab 2 |
+| Experiments tracked | Every run in `stock_quantiles` has parameters, metrics, `data_version` and `git_commit`, [screenshot](docs/img/mlflow_runs.png) | Lab 2 |
+| Model registered with lineage | UC model version 3 (`champion`) tagged with `data_version` and `git_commit`; `make reproduce VERSION=3` rebuilds it | Lab 2 |

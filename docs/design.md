@@ -71,43 +71,67 @@ The optimization metric is pinball loss (the one to minimize); coverage, latency
 ### 5.2 Data
 
 - **Sources:**
-  - Daily OHLCV, adjusted close and the S&P 500 index (`^GSPC`) from Yahoo Finance (chart API, via `yfinance`). Reachability checked on 2026-10-18; history for AAPL starts in 1980. Fallback source: Stooq. **Risk:** Yahoo's API is unofficial and can change without notice.
-  - Company filings (10-K, 10-Q) and XBRL fundamentals from SEC EDGAR (`data.sec.gov`), free and official; requires a descriptive User-Agent.
-  - Universe: current S&P 500 constituents list. **Assumption:** using today's constituents introduces survivorship bias (see 6.9).
-- **Arrival pattern:** prices daily after market close; filings irregular (about 4 per company per year). Batches are by date, so Lab 2 can ingest "the next month" and Lab 4 can inject drift.
+  - Daily OHLCV, adjusted close and the S&P 500 index (`^GSPC`) from Yahoo Finance, through `yfinance` 1.8.0. Fallback source: Stooq. **Risk:** Yahoo's API is unofficial and can change without notice.
+  - XBRL fundamentals from the SEC EDGAR "company facts" API (`data.sec.gov/api/xbrl/companyfacts`), free and official. It requires a User-Agent with a contact, which is set per deployment (6.4). Tags used: `RevenueFromContractWithCustomerExcludingAssessedTax`, `Revenues`, `NetIncomeLoss`, `StockholdersEquity`, `EarningsPerShareDiluted`.
+  - Universe: [universe.csv](../src/mlops_longterm_stock_prediction/data/universe.csv), with ticker, SEC CIK and sector for 12 large S&P 500 companies across 7 sectors (AAPL, MSFT, NVDA, GOOGL, AMZN, WMT, PG, KO, JPM, JNJ, UNH, CVX). It is a hand-picked sample, not the full index, so that a batch stays at a few thousand rows. All history together is about 3 MB, so no further sampling is needed. XOM was replaced by CVX, because Exxon moved to a new SEC registrant in 2026 and its history stays under the old CIK. **Assumption:** using today's large companies introduces survivorship bias (see 6.9).
+- **Batch grain:** a run of the `ingest` job processes the interval `[batch_start, batch_end)` given as job parameters, never the current time. The default grain is one calendar month. The history from 2000-01-01 to 2026-10-01 was loaded as one backfill batch, followed by monthly batches. A price batch holds the trading days in the interval. A filings batch holds the facts *filed* in the interval, so a later refiling of an old period arrives in the batch of its filing date.
+- **Layers and the data version identifier:**
+  - Bronze: the raw files of each batch, as Parquet in the UC Volume `bronze.raw` under `<source>/batch_start=<date>/`.
+  - Silver: the Delta tables `silver.prices` and `silver.fundamentals`.
+  - Gold: the Delta table `gold.features`.
+  - Every write creates a new Delta table version. **The data version identifier is the pair of Delta versions a training run read**, logged as the tag `data_version`, for example `stocks.dev_bhnyshchenko_gold.features@v3;stocks.dev_bhnyshchenko_silver.prices@v9`. Any version is read back with `VERSION AS OF`.
+- **Cleaning rules and the rows they affected** (backfill batch):
+  - Prices: no dirty rows were found (0 nulls, 0 non-positive prices, 0 rows with `high < low`, 0 duplicates). 12 daily moves above 30% exist, for example AAPL −52% on 2000-09-29. They are real events (the dot-com crash, earnings), so they are kept, and only moves above 90% fail the quality gate.
+  - Fundamentals: 11,244 raw facts → 3,439 clean rows. Three rules apply:
+    1. Only 10-K and 10-Q filings (and their amendments) are kept; 8-K press releases are dropped.
+    2. Of all filings of the same value, only the first one filed is kept (point in time, 5.3).
+    3. Only quarters (80–100 days), fiscal years (350–380 days) and balance-sheet values are kept. The 6- and 9-month year-to-date values in 10-Qs are dropped.
+- **Coverage:** XBRL fundamentals start around 2009. For GOOGL they start in 2016 (the Alphabet registrant). Earlier rows have no fundamental features.
+- **Arrival pattern:** prices daily after market close; filings irregular (about 4 per company per year).
 - **Labels and their delay:** the label for a prediction made on date *t* is the realized excess return up to *t* + 126 trading days. It becomes available **6 months after the prediction**. The most recent 6 months of predictions are unlabeled by definition.
-- **Training time versus serving time:** at training time, the full price history up to the label's maturity is available, and fundamentals as they were published (by filing date). At serving time, only data up to the as-of date exists, and the label does not.
+- **Training time versus serving time:** at training time, the full price history up to the label's maturity is available, and fundamentals as they were first published (by filing date). At serving time, only data up to the as-of date exists, and the label does not.
 - **Checklist justification (step 1):**
   - *Time axis:* yes, daily timestamps for prices, and filing dates for fundamentals.
-  - *Enough history to hold out a period:* prices from about 2000 onwards (about 26 years, **Assumption** of the cut-off); the holdout is the most recent period with matured labels (see 5.4).
+  - *Enough history to hold out a period:* prices from 2000, fundamentals from about 2009; the holdout is the most recent period with matured labels (see 5.4).
   - *Labels with a known arrival delay:* 6 months, stated above; it drives the monitoring design.
   - *Text surface or documented corpus:* the 10-K and 10-Q filings of the same companies on EDGAR (risk factors and MD&A sections) are the corpus for Lab 3.
 
 ### 5.3 Techniques
 
-- **Baseline:** a rule, 12-month momentum. The five quantiles are the empirical quantiles of the historical excess returns of stocks in the same momentum bucket, computed on the training period only. A trivial second baseline: the unconditional quantiles of the training period (always predict the same distribution). **Would the baseline qualify as a production model?** Possibly: if the candidate does not beat it on pinball loss on the holdout, the baseline stays in production. This is checked by comparing both on the same holdout and on matured live predictions.
-- **Candidate:** gradient-boosted trees (LightGBM), one model per quantile with the quantile objective.
+- **Baseline:** a rule, 12-month momentum. The five quantiles are the empirical quantiles of the historical excess returns of stocks in the same momentum bucket, computed on the training period only. Implemented as 5 buckets whose edges are the quintiles of `ret_12m` in the training period. A row without `ret_12m` gets the unconditional training quantiles. **Would the baseline qualify as a production model?** Possibly: if the candidate does not beat it on pinball loss on the holdout, the baseline stays in production. This is checked by comparing both on the same holdout and on matured live predictions.
+- **Candidate:** gradient-boosted trees (LightGBM 4.7), one model per quantile with the quantile objective, on all 13 features. The predicted quantiles of each row are sorted, so they never cross. The parameters are in [train.yml](../src/mlops_longterm_stock_prediction/configs/train.yml) and were chosen on the validation period (5.4).
 - **Second candidate (challenger, after Lab 2):** a quantile neural network that outputs all five quantiles at once, trained on the sum of the five pinball losses. Literature suggests it can beat tree models on stock return quantiles (to be verified against the paper's setup). Trade-offs: more sensitive to feature scaling and random seeds, and slower, approximate explanations (no exact TreeSHAP), which affects the latency budget in 6.3. It enters only through the comparison rule in 5.4: it is promoted only if it beats LightGBM on pinball loss with coverage within ±5 points.
-- **Features** (and the source of their value at serving time):
+- **Features** (`gold.features`, `feature_version = v1`, one row per ticker per trading day). Training reads a fixed Delta version of this table. Serving reads its latest row per ticker.
 
-| Feature | Serving-time source |
-| --- | --- |
-| Return over 1, 3, 6, 12 months | Yahoo adjusted close, up to the as-of date (latest row of `gold.features`, refreshed by the daily job) |
-| 60-day realized volatility; 12-month max drawdown | Yahoo adjusted close, computed by the pipeline |
-| Return relative to the S&P 500 over 3, 12 months | Yahoo stock and `^GSPC` prices |
-| Dollar volume (20-day average) | Yahoo volume × price |
-| Price / earnings (trailing), price / book | Latest EDGAR XBRL filing available on the as-of date × current price |
-| Revenue growth (year over year), net margin | Latest EDGAR XBRL filing available on the as-of date |
-| Sector (categorical) | Static reference table from the constituents list |
+| Feature | Definition | Serving-time source |
+| --- | --- | --- |
+| `ret_1m`, `ret_3m`, `ret_6m`, `ret_12m` | Change of the adjusted close over 21, 63, 126, 252 trading days | Windowed aggregate computed by the pipeline from Yahoo prices up to the as-of date |
+| `vol_60d` | Standard deviation of daily returns over 60 days | Windowed aggregate, pipeline |
+| `max_drawdown_12m` | Deepest fall below the running 252-day peak, over 252 days | Windowed aggregate, pipeline |
+| `rel_ret_3m`, `rel_ret_12m` | `ret_3m` / `ret_12m` minus the same return of `^GSPC` | Windowed aggregate, pipeline (stock and `^GSPC` prices) |
+| `dollar_volume_20d` | Mean of close × volume over 20 days | Windowed aggregate, pipeline |
+| `pe_trailing` | Close / diluted EPS of the latest fiscal year | Close: pipeline. EPS: warehouse lookup of the latest 10-K filed strictly before the as-of date and at most 450 days old, otherwise null |
+| `revenue_growth_yoy` | Fiscal-year revenue / previous fiscal-year revenue − 1 | Warehouse lookup, same as-of rule |
+| `net_margin` | Fiscal-year net income / revenue | Warehouse lookup, same as-of rule |
+| `sector` | GICS sector (categorical) | Static reference table, `universe.csv` |
 
-**Training-serving skew (named):** the EDGAR "company facts" API returns values that include later restatements. Training on those would use numbers the market did not have at the time. The pipeline therefore keeps the value as first filed, with its filing date, and the as-of join uses only filings with a filing date ≤ the as-of date. Price-based features are computed the same way offline and online, from the same code.
+Price / book from Lab 1 was dropped: the tags pulled do not include shares outstanding, so book value per share cannot be computed. **Assumption:** it can return in `v2`.
+
+**Training-serving skew (named):** the EDGAR "company facts" API returns values that include later restatements. Training on those would use numbers the market did not have at the time. The pipeline therefore keeps the value as first filed, with its filing date, and the as-of join (`pandas.merge_asof`) uses only filings with a filing date *strictly before* the as-of date. A 10-K is often filed after the market close, so the market can act on it only the next day. Without this join, `revenue_growth_yoy` on 2024-11-01 would already show the AAPL 10-K filed that evening. Price-based features are computed the same way offline and online, from the same code.
 
 ### 5.4 Experimentation and validation
 
-- **Split:** by time, never random. Random splitting leaks future market regimes into training and, because 6-month windows of neighboring dates overlap, leaks labels. **Assumption (dates to confirm in Lab 2):** train on as-of dates up to 2021-12-31; validation 2022-01-01 to 2023-06-30; final test 2023-07-01 to 2026-04-18, the latest date whose label has matured (today is 2026-10-18).
-- **Purge:** training rows whose 126-day label window overlaps the start of the validation or test period are dropped (a gap of 6 months at each boundary).
+- **Split:** by time, never random. Random splitting leaks future market regimes into training and, because 6-month windows of neighboring dates overlap, leaks labels. Confirmed in Lab 2:
+  - train on as-of dates from 2010-01-01 to 2021-12-31 (34,740 rows);
+  - validation from 2022-01-01 to 2023-06-30 (2,988 rows);
+  - final test from 2023-07-01 to 2026-04-18 (8,412 rows).
+
+  Training starts in 2010 because fundamentals start in about 2009, and every training row should have them.
+- **Purge:** each row carries `label_end`, the date its label becomes known. A train row is kept only if `label_end` is before the validation start, and a validation row only if it is before the test start (a gap of about 6 months at each boundary).
+- **Tuning:** three LightGBM settings were compared on validation only. The default-sized trees overfit (validation pinball 0.059, intervals too narrow). The chosen setting, with 50 trees of 4 leaves and at least 2,000 rows per leaf, scored 0.053. The test period was not used for any choice.
+- **Reproducibility:** LightGBM runs with `deterministic: true` and one thread. `make reproduce VERSION=n` retrains a version on its logged Delta versions and config, and it must match the logged test pinball loss within a relative 0.1%. The tolerance covers float differences between library builds. It does not cover a changed source table, which is pinned by `VERSION AS OF`.
 - **Offline metric:** mean pinball loss over the five quantiles, plus per-quantile coverage and the mean interval width. Reported per calendar year to expose regime dependence.
-- **Comparing a new model with the current one:** both are evaluated on the same fixed holdout and on the matured live predictions; the new one must have lower pinball loss **and** coverage within ±5 points of nominal. Results are logged in MLflow. **Assumption:** a second criterion, no worse than the champion in the most recent year, to catch a model that only wins on old data.
+- **Comparing a new model with the current one:** both are evaluated on the same fixed holdout and on the matured live predictions; the new one must have lower pinball loss **and** coverage within ±5 points of nominal. Results are logged in MLflow. The `train` job puts the alias `challenger` on the version with the lowest validation pinball loss; `champion` is moved by hand (5.5). **Assumption:** a second criterion, no worse than the champion in the most recent year, to catch a model that only wins on old data.
 
 ### 5.5 Human in the loop
 
@@ -147,24 +171,25 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-    VP(("VERSION POINT<br/>Delta table version<br/>+ raw file checksums"))
-    QG(("QUALITY GATE<br/>quality_check task:<br/>schema, nulls, ranges, row count"))
+    VP(("VERSION POINT<br/>Delta table versions<br/>logged as data_version"))
+    QG(("QUALITY GATE<br/>quality_check task:<br/>nulls, duplicates, ranges,<br/>row count, daily move > 90%"))
 
     subgraph DBX["Databricks Free Edition (Unity Catalog: catalog stocks)"]
         subgraph BRONZE["Bronze: raw"]
-            ING["Lakeflow Job tasks extract, validate<br/>raw JSON/CSV in UC Volume, per batch<br/>bronze.prices, bronze.filings (Delta)"]
+            ING["ingest job: extract, validate<br/>Parquet per batch in UC Volume bronze.raw<br/>prices/ and filings/batch_start=..."]
         end
         subgraph SILVER["Silver: clean"]
-            PRE["tasks transform, load<br/>typed rows, adjusted prices, filings as first filed<br/>MERGE by (ticker, date): rerun-safe"]
+            TR["transform<br/>first-filed 10-K/10-Q facts,<br/>quarters and fiscal years"]
+            LD["load<br/>MERGE into silver.prices, silver.fundamentals<br/>rerun-safe"]
         end
         subgraph GOLD["Gold: features"]
-            FT["build_features task<br/>gold.features: one row per ticker per date,<br/>feature_version, point-in-time join by filing date<br/>(Feature Engineering in UC)"]
+            FT["build_features<br/>gold.features: one row per ticker per date,<br/>feature_version, as-of join by filing date"]
         end
-        TRN["Training job: baseline + LightGBM quantile models,<br/>time-based split, MLflow tracking"]
-        REG["Unity Catalog model registry<br/>stocks.models.excess_return_quantiles<br/>aliases champion / challenger"]
-        BT["Batch scoring job, daily<br/>gold.predictions"]
-        RT["Model Serving endpoint (CPU)<br/>serves champion, online requests"]
-        MON["Monitoring job: Evidently drift, interval width,<br/>coverage on matured labels -> Delta, AI/BI dashboard,<br/>SQL alert by email"]
+        TRN["train job: momentum baseline + LightGBM quantiles,<br/>purged time split, MLflow tracking"]
+        REG["Unity Catalog model registry<br/>gold.excess_return_quantiles<br/>aliases champion / challenger"]
+        BT["Batch scoring job, daily (Lab 4)<br/>gold.predictions"]
+        RT["Model Serving endpoint (CPU, Lab 4)<br/>serves champion, online requests"]
+        MON["Monitoring job (Lab 4): Evidently drift, interval width,<br/>coverage on matured labels -> Delta, AI/BI dashboard,<br/>SQL alert by email"]
     end
     subgraph K8S["Minikube: secondary copy for learning (Lab 4)"]
         K8["FastAPI in Docker<br/>loads champion by alias"]
@@ -172,13 +197,15 @@ flowchart TB
     end
     CON["Consumer: portfolio analyst"]
 
-    ING --> VP --> PRE --> QG --> FT
-    FT -- "TRAINING PATH (point-in-time training set)" --> TRN
-    TRN -- "evaluate, register with data version + commit" --> REG
+    ING --> TR --> QG --> LD --> FT
+    LD --> VP
+    FT --> VP
+    FT -- "TRAINING PATH (fixed Delta version)" --> TRN
+    TRN -- "register with data_version + git_commit" --> REG
     REG -- "by alias" --> BT
     REG -- "by alias" --> RT
     REG -. "by alias (token in a K8s Secret)" .-> K8
-    FT -- "SERVING PATH (latest features per ticker)" --> RT
+    FT -- "SERVING PATH (latest row per ticker)" --> RT
     FT --> BT
     BT --> CON
     RT --> CON
@@ -189,9 +216,27 @@ flowchart TB
     MON -- "trigger retraining review" --> TRN
 ```
 
+#### Training, tracking and registry
+
+```mermaid
+flowchart LR
+    RUN["train job run<br/>params, metrics,<br/>data_version, git_commit"]
+    EXP["MLflow experiment<br/>stock_quantiles<br/>(managed, one per workspace)"]
+    REG["UC registry<br/>excess_return_quantiles<br/>version N: data_version, git_commit"]
+    SRV["Serving (Lab 4)<br/>alias champion"]
+    REP["make reproduce VERSION=N<br/>same commit, same Delta versions"]
+    DELTA(("Delta tables<br/>backend: UC"))
+    ART(("Model artifacts<br/>UC managed storage"))
+
+    RUN -- "log" --> EXP -- "register" --> REG -- "load by alias" --> SRV
+    REG -- "tags" --> REP
+    EXP --- DELTA
+    EXP --- ART
+```
+
 Marks on the diagram:
-- The **version point** is after ingestion. Every batch is a new version of the bronze Delta tables (Delta time travel). The data version identifier logged with each training run is the version of the gold feature table it read, and that version can be traced back to the bronze versions.
-- The **quality gate** sits between silver and gold. A failing check raises an error, which fails the job run and stops the batch before it reaches the features.
+- The **version point** is each write of a silver or gold Delta table. The training run logs the versions it read (`data_version`), and `VERSION AS OF` reads them back. Bronze keeps the raw files of every batch.
+- The **quality gate** sits between `transform` and `load`. A failing check raises an error, which fails the job run, so a bad batch never reaches the silver tables and nothing has to be cleaned up. The test is in the README.
 - The **training path** reads a point-in-time training set from the gold feature table. The **serving path** reads the latest features per ticker. Training-serving skew can enter at this split.
 - **Assumption (decided in Lab 4):** Free Edition has no online tables, so the serving path gets features one of three ways: the request carries them, the endpoint loads a daily snapshot of the latest features, or it queries Lakebase (managed PostgreSQL, one project on Free Edition).
 - The dashed line is the secondary Minikube copy: it uses the same registry alias but is not on the critical path.
@@ -263,13 +308,13 @@ Mitigation: everything is code in git, so `databricks bundle deploy` rebuilds th
 
 ### 6.4 Security
 
-- **Secrets:** none are committed. The Databricks CLI authenticates with OAuth or a personal access token stored in `~/.databrickscfg`, which is outside the repository. Jobs read secrets from a Databricks secret scope. On Minikube (Lab 4), the token for the registry becomes a Kubernetes Secret. The SEC User-Agent contact string is configuration, not a secret.
+- **Secrets:** none are committed. The Databricks CLI authenticates with OAuth or a personal access token stored in `~/.databrickscfg`, which is outside the repository. Jobs read secrets from a Databricks secret scope. On Minikube (Lab 4), the token for the registry becomes a Kubernetes Secret. The SEC User-Agent contact string is configuration, not a secret. It is the bundle variable `sec_user_agent`, set in the git-ignored `.databricks/bundle/dev/variable-overrides.json`, so a personal email address does not land in the repository.
 - **Access:** the workspace belongs to the author. For the defense, a reviewer can be invited as a read-only user. Unity Catalog permissions control who reads the tables and the model, and the serving endpoint requires a Databricks token.
 
 ### 6.5 Data privacy
 
 - **Personal data:** none about individuals. The dataset contains public market prices and public company filings. Filings name executives; they are not extracted as features and are not stored separately from the filings.
-- **Retention:** raw data is kept for the project's lifetime because it is needed for reproducibility. Delta time travel only works while the old data files exist, so the bronze and gold tables set `delta.deletedFileRetentionDuration` and `delta.logRetentionDuration` to at least 365 days, and `VACUUM` never runs with a shorter window. No user-level data is stored: requests are logged by ticker and timestamp only.
+- **Retention:** raw data is kept for the project's lifetime because it is needed for reproducibility. Delta time travel only works while the old data files exist, so the silver and gold tables set `delta.deletedFileRetentionDuration` and `delta.logRetentionDuration` to at least 365 days, and `VACUUM` never runs with a shorter window. No user-level data is stored: requests are logged by ticker and timestamp only.
 - **Terms of use:** Yahoo Finance data is for personal / educational use only (**Assumption**: not redistributed; the repository contains no raw data).
 
 ### 6.6 Monitoring and alarms
@@ -340,7 +385,26 @@ For comparison, Lab 1 estimated about 500 USD per month for the self-hosted stac
 
 ### 7.2 Experiment results
 
-Placeholder; Lab 2 fills this in (baseline and candidate pinball loss, coverage per quantile, MLflow run links).
+Registered versions 3 and 4 of `stocks.dev_bhnyshchenko_gold.excess_return_quantiles`, MLflow experiment `stock_quantiles` (id 565887274152595), both trained by commit `881c4b6` on `gold.features@v3` and `silver.prices@v9`:
+- baseline: run `396f1bc9dc694f2cae5060f2fde87b51`;
+- LightGBM: run `b78246fc607a401698a5776c6ec623c4`.
+
+| Model | Split | Pinball (mean) | Coverage q10 | q25 | q50 | q75 | q90 | 80% width |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Momentum baseline (v3) | validation | **0.0510** | 0.16 | 0.32 | 0.55 | 0.80 | 0.94 | 0.373 |
+| LightGBM quantile (v4) | validation | 0.0528 | 0.18 | 0.34 | 0.53 | 0.73 | 0.89 | 0.375 |
+| Momentum baseline (v3) | test | **0.0514** | 0.16 | 0.35 | 0.57 | 0.77 | 0.90 | 0.377 |
+| LightGBM quantile (v4) | test | 0.0515 | 0.16 | 0.30 | 0.57 | 0.74 | 0.87 | 0.344 |
+
+**The rule beats the model**, by a small margin, on both periods. Version 3 is `champion`. Two reasons make this expected:
+- excess returns over 6 months are close to unpredictable;
+- the effective sample is small, because 12 stocks with overlapping 6-month labels give only about 150 independent observations.
+
+A sign of a bug would be the opposite: a large win of LightGBM on the test period, which would point to a leak.
+
+**Coverage target missed.** Neither model meets the ±5 point coverage target at q10: 16% of realized returns fall below the predicted 10th percentile. The 2022–2026 period had more large underperformers than the training period. This is the first item for the Lab 4 monitoring and for a model with more stocks.
+
+Reproduction (`make reproduce`) reproduced both versions with a relative difference of 0.
 
 ### 7.3 Monitoring results
 
@@ -360,3 +424,4 @@ Placeholder; Lab 4 fills this in (dashboard screenshots, an injected drift and t
 | 2026-10-18 | Lab 1 | First draft. |
 | 2026-11-16 | Lab 2 | Marked the document as living: it is revised as each lab clarifies the design. |
 | 2026-11-16 | Lab 2 | Platform changed to Databricks Free Edition for the whole system; Docker + Minikube only as a secondary serving copy for learning. Updated 4, 5.3, 5.5, 6.1–6.9, 7.1, 7.4 to match. Reason: one person cannot operate the self-hosted stack; the lecturer confirmed that the pipeline matters, not the specific tools. |
+| 2026-11-19 | Lab 2 | Data, pipeline and model sections (5.2–5.4, 6.1, 6.4, 6.5, 7.2) updated to what was built: 12-stock universe, monthly batches, Delta versions as the data version, cleaning rules with row counts, quality gate moved before `load`, price/book dropped, training from 2010, results with the baseline as champion. |
