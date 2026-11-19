@@ -30,3 +30,34 @@ resources:
               - ${var.catalog}.${resources.schemas.gold.name}.excess_return_quantiles
               - --git-commit
               - ${bundle.git.commit}
+
+    reproduce:
+      name: reproduce
+
+      parameters:
+        - name: model_version
+          default: "1"
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"
+            dependencies:
+              - ../dist/*.whl
+
+      tasks:
+        - task_key: reproduce
+          environment_key: default
+          spark_python_task:
+            python_file: ../jobs/reproduce.py
+            parameters:
+              - --model-name
+              - ${var.catalog}.${resources.schemas.gold.name}.excess_return_quantiles
+              - --model-version
+              - "{{job.parameters.model_version}}"
+              - --experiment
+              - ${resources.experiments.stock_quantiles.name}
+              - --git-commit
+              - ${bundle.git.commit}
+              - --tolerance
+              - "0.001"

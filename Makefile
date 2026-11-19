@@ -1,7 +1,22 @@
-.PHONY: setup lint
+.PHONY: setup lint deploy ingest train promote reproduce
 
 setup:
 	uv sync
 
 lint:
 	uv run ruff check .
+
+deploy:
+	databricks bundle deploy
+
+ingest:
+	databricks bundle run ingest --params batch_start=$(BATCH_START),batch_end=$(BATCH_END)
+
+train:
+	databricks bundle run train
+
+promote:
+	uv run python scripts/model_info.py promote $(VERSION) --reason "$(REASON)"
+
+reproduce:
+	scripts/reproduce.sh $(VERSION)
