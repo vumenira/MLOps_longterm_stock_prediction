@@ -1,0 +1,32 @@
+resources:
+  experiments:
+    stock_quantiles:
+      name: /Workspace/Users/${workspace.current_user.userName}/stock_quantiles
+
+  jobs:
+    train:
+      name: train
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"
+            dependencies:
+              - ../dist/*.whl
+
+      tasks:
+        - task_key: train
+          environment_key: default
+          spark_python_task:
+            python_file: ../jobs/train.py
+            parameters:
+              - --gold
+              - ${var.catalog}.${resources.schemas.gold.name}
+              - --silver
+              - ${var.catalog}.${resources.schemas.silver.name}
+              - --experiment
+              - ${resources.experiments.stock_quantiles.name}
+              - --model-name
+              - ${var.catalog}.${resources.schemas.gold.name}.excess_return_quantiles
+              - --git-commit
+              - ${bundle.git.commit}
