@@ -70,3 +70,15 @@ resources:
               - "{{job.parameters.batch_start}}"
               - --silver
               - ${var.catalog}.${resources.schemas.silver.name}
+
+        - task_key: build_features
+          depends_on:
+            - task_key: load
+          environment_key: default
+          spark_python_task:
+            python_file: ../jobs/build_features.py
+            parameters:
+              - --silver
+              - ${var.catalog}.${resources.schemas.silver.name}
+              - --gold
+              - ${var.catalog}.${resources.schemas.gold.name}

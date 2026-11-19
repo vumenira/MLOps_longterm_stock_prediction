@@ -12,3 +12,4 @@ wheels/
 # lab files
 labs/
 .databricks/
+data_sample/
