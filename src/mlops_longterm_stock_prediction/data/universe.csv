@@ -1,0 +1,13 @@
+ticker,cik,sector
+AAPL,0000320193,Information Technology
+MSFT,0000789019,Information Technology
+NVDA,0001045810,Information Technology
+GOOGL,0001652044,Communication Services
+AMZN,0001018724,Consumer Discretionary
+WMT,0000104169,Consumer Staples
+PG,0000080424,Consumer Staples
+KO,0000021344,Consumer Staples
+JPM,0000019617,Financials
+JNJ,0000200406,Health Care
+UNH,0000731766,Health Care
+CVX,0000093410,Energy
