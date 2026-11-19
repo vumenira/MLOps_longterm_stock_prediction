@@ -15,6 +15,47 @@ make setup   # install the pinned environment (uv)
 make lint    # run ruff
 ```
 
+## Data pipeline (Lab 2)
+
+One Databricks job, `ingest`, defined in [resources/ingest_job.yml](resources/ingest_job.yml):
+
+```
+extract -> validate -> transform -> quality_check -> load -> build_features
+```
+
+The batch is the job parameters `batch_start` and `batch_end` (`[start, end)`), never the current time.
+
+### Idempotency
+
+`load` merges a batch into the silver Delta tables on their keys (`MERGE`), and `build_features` rebuilds its `feature_version`. The same interval run twice:
+
+| Run of batch 2026-10-01 .. 2026-11-01 | `silver.prices` | `silver.fundamentals` | `gold.features` |
+| --- | --- | --- | --- |
+| First | 86,562 | 3,463 | 79,814 |
+| Second | 86,562 | 3,463 | 79,814 |
+
+### Quality gate
+
+`quality_check` runs before `load`, so a bad batch never reaches the silver tables. To test it, [scripts/break_batch.sh](scripts/break_batch.sh) multiplies AAPL prices by 10 on 2026-11-10 in the extracted bronze file and reruns the job without `extract`. The gate fails with:
+
+```
+QualityGateFailed: prices: daily move > 90% in [AAPL 2026-11-10, AAPL 2026-11-11]
+```
+
+`load` and `build_features` are skipped. A normal run of the same batch re-extracts it from the source and passes.
+
+Failed run (the gate is red, downstream tasks are skipped):
+
+![Quality gate failed](docs/img/quality_gate_failed.png)
+
+Successful run:
+
+![Pipeline success](docs/img/pipeline_success.png)
+
+Run history (the red `quality_check` is the broken batch; the two earlier red `load` runs are from development):
+
+![Runs history](docs/img/runs_history.png)
+
 ## Maturity scorecard
 
 | Property | Evidence a reviewer checks | Added in |
