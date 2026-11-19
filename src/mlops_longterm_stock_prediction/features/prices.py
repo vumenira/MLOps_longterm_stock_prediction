@@ -18,15 +18,15 @@ PRICE_FEATURES = [
 
 
 def price_features(prices: pd.DataFrame) -> pd.DataFrame:
-    df = prices.sort_values(['ticker', 'date']).copy()
-    by_ticker = df.groupby('ticker')
-    price = by_ticker['adj_close']
+    df = prices.sort_values(["ticker", "date"]).copy()
+    by_ticker = df.groupby("ticker")
+    price = by_ticker["adj_close"]
 
     for name, days in TRADING_DAYS.items():
-        df[f'ret_{name}'] = price.pct_change(days)
+        df[f"ret_{name}"] = price.pct_change(days)
 
     daily_return = price.pct_change()
-    df['vol_60d'] = daily_return.groupby(df['ticker']).transform(
+    df["vol_60d"] = daily_return.groupby(df["ticker"]).transform(
         lambda r: r.rolling(60).std()
     )
 

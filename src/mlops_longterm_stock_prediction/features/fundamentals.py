@@ -1,0 +1,63 @@
+import pandas as pd
+
+REVENUE_TAG_PRIORITY = {
+    "RevenueFromContractWithCustomerExcludingAssessedTax": 0,
+    "Revenues": 1,
+}
+
+FUNDAMENTAL_FEATURES = ["pe_trailing", "revenue_growth_yoy", "net_margin"]
+
+
+def fiscal_year_snapshots(fundamentals: pd.DataFrame) -> pd.DataFrame:
+    """One row per (ticker, filed): fiscal-year values known from that 10-K on."""
+    fy = fundamentals[fundamentals["period"] == "FY"].assign(
+        priority=lambda df: df["tag"].map(REVENUE_TAG_PRIORITY).fillna(0)
+    )
+    fy = fy.sort_values("priority").drop_duplicates(
+        ["ticker", "metric", "period_end"], keep="first"
+    )
+
+    wide = fy.pivot_table(
+        index=["ticker", "period_end"], columns="metric", values="value"
+    ).reset_index()
+    wide["filed"] = fy.groupby(["ticker", "period_end"])["filed"].max().to_numpy()
+    wide = wide.sort_values(["ticker", "period_end"])
+    wide["revenue_growth_yoy"] = wide.groupby("ticker")["revenue"].pct_change()
+    wide["net_margin"] = wide["net_income"] / wide["revenue"]
+    wide.columns.name = None
+
+    return (
+        wide[
+            [
+                "ticker",
+                "filed",
+                "period_end",
+                "eps_diluted",
+                "revenue_growth_yoy",
+                "net_margin",
+            ]
+        ]
+        .assign(filed=lambda df: pd.to_datetime(df["filed"]))
+        .sort_values(["ticker", "filed"])
+        .reset_index(drop=True)
+    )
+
+
+def add_fundamentals(
+    features: pd.DataFrame, prices: pd.DataFrame, snapshots: pd.DataFrame
+) -> pd.DataFrame:
+    """Add FUNDAMENTAL_FEATURES as known on each date (as-of join on filed)."""
+    raise NotImplementedError
+
+
+if __name__ == "__main__":
+    from mlops_longterm_stock_prediction.features.prices import price_features
+
+    prices = pd.read_parquet("data_sample/silver_prices.parquet")
+    fundamentals = pd.read_parquet("data_sample/silver_fundamentals.parquet")
+    snapshots = fiscal_year_snapshots(fundamentals)
+    print(snapshots[snapshots["ticker"] == "AAPL"].tail(3).to_string())
+
+    features = add_fundamentals(price_features(prices), prices, snapshots)
+    print(features[features["ticker"] == "AAPL"].tail(3).T)
+    print(features[FUNDAMENTAL_FEATURES].describe().T[["count", "mean", "min", "max"]])
