@@ -9,13 +9,14 @@ from mlops_longterm_stock_prediction.ingest.filings import (
     flatten_facts,
 )
 from mlops_longterm_stock_prediction.ingest.prices import fetch_prices
+from mlops_longterm_stock_prediction.pipeline.layout import bronze_dir
 from mlops_longterm_stock_prediction.universe import BENCHMARK, load_universe
 
 SEC_REQUEST_PAUSE_SECONDS = 0.2
 
 
 def batch_dir(raw_dir: str, source: str, batch_start: str) -> Path:
-    path = Path(raw_dir) / source / f"batch_start={batch_start}"
+    path = bronze_dir(raw_dir, source, batch_start)
     path.mkdir(parents=True, exist_ok=True)
     return path
 

@@ -32,3 +32,41 @@ resources:
               - "{{job.parameters.batch_end}}"
               - --sec-user-agent
               - ${var.sec_user_agent}
+
+        - task_key: validate
+          depends_on:
+            - task_key: extract
+          environment_key: default
+          spark_python_task:
+            python_file: ../jobs/validate.py
+            parameters:
+              - --raw-dir
+              - /Volumes/${var.catalog}/${resources.schemas.bronze.name}/${resources.volumes.raw.name}
+              - --batch-start
+              - "{{job.parameters.batch_start}}"
+
+        - task_key: transform
+          depends_on:
+            - task_key: validate
+          environment_key: default
+          spark_python_task:
+            python_file: ../jobs/transform.py
+            parameters:
+              - --raw-dir
+              - /Volumes/${var.catalog}/${resources.schemas.bronze.name}/${resources.volumes.raw.name}
+              - --batch-start
+              - "{{job.parameters.batch_start}}"
+
+        - task_key: load
+          depends_on:
+            - task_key: transform
+          environment_key: default
+          spark_python_task:
+            python_file: ../jobs/load.py
+            parameters:
+              - --raw-dir
+              - /Volumes/${var.catalog}/${resources.schemas.bronze.name}/${resources.volumes.raw.name}
+              - --batch-start
+              - "{{job.parameters.batch_start}}"
+              - --silver
+              - ${var.catalog}.${resources.schemas.silver.name}
