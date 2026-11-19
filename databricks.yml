@@ -14,6 +14,8 @@ variables:
   catalog:
     description: Unity Catalog catalog that holds all our schemas
     default: stocks
+  sec_user_agent:
+    description: SEC requires "<name> <contact email>"; set it in .databricks/bundle/dev/variable-overrides.json
 
 targets:
   dev:

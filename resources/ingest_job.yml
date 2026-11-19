@@ -30,3 +30,5 @@ resources:
               - "{{job.parameters.batch_start}}"
               - --batch-end
               - "{{job.parameters.batch_end}}"
+              - --sec-user-agent
+              - ${var.sec_user_agent}
