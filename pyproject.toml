@@ -8,9 +8,12 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "lightgbm>=4.7.0",
     "pandas>=2.2",
     "pyarrow>=15",
+    "pyyaml>=6.0.3",
     "requests>=2.34.2",
+    "scikit-learn>=1.9.1",
     "yfinance==1.8.0",
 ]
 

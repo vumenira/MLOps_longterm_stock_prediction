@@ -1,0 +1,25 @@
+horizon_days: 126
+quantiles: [0.10, 0.25, 0.50, 0.75, 0.90]
+feature_version: v1
+
+split:
+  train_start: "2010-01-01"
+  train_end: "2021-12-31"
+  validation_start: "2022-01-01"
+  validation_end: "2023-06-30"
+  test_start: "2023-07-01"
+  test_end: "2026-04-18"
+
+baseline:
+  momentum_buckets: 5
+
+lightgbm:
+  n_estimators: 50
+  learning_rate: 0.05
+  num_leaves: 4
+  min_child_samples: 2000
+  subsample: 0.8
+  subsample_freq: 1
+  colsample_bytree: 0.8
+  random_state: 42
+  verbose: -1
