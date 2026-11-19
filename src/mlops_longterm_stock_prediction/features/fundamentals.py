@@ -6,6 +6,7 @@ REVENUE_TAG_PRIORITY = {
 }
 
 FUNDAMENTAL_FEATURES = ["pe_trailing", "revenue_growth_yoy", "net_margin"]
+STALE_AFTER = pd.Timedelta(days=450)
 
 
 def fiscal_year_snapshots(fundamentals: pd.DataFrame) -> pd.DataFrame:
@@ -48,7 +49,26 @@ def add_fundamentals(
     features: pd.DataFrame, prices: pd.DataFrame, snapshots: pd.DataFrame
 ) -> pd.DataFrame:
     """Add FUNDAMENTAL_FEATURES as known on each date (as-of join on filed)."""
-    raise NotImplementedError
+    out = features.merge(
+        prices[["ticker", "date", "close"]], on=["ticker", "date"], how="left"
+    )
+    out["date"] = out["date"].astype("datetime64[ns]")
+
+    out = pd.merge_asof(
+        out.sort_values("date"),
+        snapshots.sort_values("filed"),
+        left_on="date",
+        right_on="filed",
+        by="ticker",
+        direction="backward",
+        allow_exact_matches=False,
+        tolerance=STALE_AFTER,
+    )
+    out["pe_trailing"] = out["close"] / out["eps_diluted"]
+
+    return out.sort_values(["ticker", "date"]).reset_index(drop=True)[
+        [*features.columns, *FUNDAMENTAL_FEATURES]
+    ]
 
 
 if __name__ == "__main__":
