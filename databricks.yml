@@ -14,9 +14,12 @@ variables:
   catalog:
     description: Unity Catalog catalog that holds all our schemas
     default: stocks
-  torch_cpu_wheel:
-    description: CPU-only PyTorch for the sequence models; the PyPI build pulls several GB of CUDA libraries
-    default: https://download.pytorch.org/whl/cpu/torch-2.15.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
+  torch_x86:
+    description: CPU-only PyTorch for x86 serverless; the PyPI x86 build pulls several GB of CUDA libraries
+    default: "torch @ https://download.pytorch.org/whl/cpu/torch-2.15.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; platform_machine == 'x86_64'"
+  torch_arm:
+    description: PyTorch for ARM serverless; the PyPI ARM build is already CPU-only
+    default: "torch==2.15.0 ; platform_machine == 'aarch64'"
   sec_user_agent:
     description: SEC requires "<name> <contact email>"; set it in .databricks/bundle/dev/variable-overrides.json
 

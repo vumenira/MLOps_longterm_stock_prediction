@@ -13,7 +13,8 @@ resources:
             environment_version: "4"
             dependencies:
               - ../dist/*.whl
-              - ${var.torch_cpu_wheel}
+              - ${var.torch_x86}
+              - ${var.torch_arm}
 
       tasks:
         - task_key: train
@@ -45,7 +46,8 @@ resources:
             environment_version: "4"
             dependencies:
               - ../dist/*.whl
-              - ${var.torch_cpu_wheel}
+              - ${var.torch_x86}
+              - ${var.torch_arm}
 
       tasks:
         - task_key: reproduce
