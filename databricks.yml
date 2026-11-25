@@ -14,6 +14,9 @@ variables:
   catalog:
     description: Unity Catalog catalog that holds all our schemas
     default: stocks
+  torch_cpu_wheel:
+    description: CPU-only PyTorch for the sequence models; the PyPI build pulls several GB of CUDA libraries
+    default: https://download.pytorch.org/whl/cpu/torch-2.15.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
   sec_user_agent:
     description: SEC requires "<name> <contact email>"; set it in .databricks/bundle/dev/variable-overrides.json
 

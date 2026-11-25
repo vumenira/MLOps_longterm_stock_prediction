@@ -25,3 +25,16 @@ lightgbm:
   n_jobs: 1
   deterministic: true
   verbose: -1
+
+rnn:
+  sequence_length: 60
+  hidden: 32
+  dropout: 0.2
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  batch_size: 512
+  max_epochs: 30
+  patience: 4
+  train_stride: 5
+  seed: 42
+  threads: 4

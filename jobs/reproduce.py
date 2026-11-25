@@ -37,8 +37,8 @@ def main() -> None:
     prices = read(tags["prices_table"], tags["prices_table_version"]).toPandas()
     config = mlflow.artifacts.load_dict(f"runs:/{run.info.run_id}/train_config.yml")
 
-    _, results, _, _ = train_and_evaluate(features, prices, config)
     kind = tags["model_kind"]
+    _, results, _, _ = train_and_evaluate(features, prices, config, kinds=(kind,))
     original = run.data.metrics["test_pinball_mean"]
     reproduced = results[(kind, "test")]["pinball_mean"]
     difference = abs(reproduced - original) / original

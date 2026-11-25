@@ -1,13 +1,101 @@
 ticker,cik,sector
 AAPL,0000320193,Information Technology
-MSFT,0000789019,Information Technology
-NVDA,0001045810,Information Technology
-GOOGL,0001652044,Communication Services
+ABT,0000001800,Health Care
+ADBE,0000796343,Information Technology
+ADM,0000007084,Consumer Staples
+AEE,0001002910,Utilities
+AES,0000874761,Utilities
+AIZ,0001267238,Financials
+AKAM,0001086222,Information Technology
+AMAT,0000006951,Information Technology
+AMP,0000820027,Financials
+AMT,0001053507,Real Estate
 AMZN,0001018724,Consumer Discretionary
-WMT,0000104169,Consumer Staples
-PG,0000080424,Consumer Staples
-KO,0000021344,Consumer Staples
-JPM,0000019617,Financials
-JNJ,0000200406,Health Care
-UNH,0000731766,Health Care
+APA,0001841666,Energy
+APD,0000002969,Materials
+AZO,0000866787,Consumer Discretionary
+BBY,0000764478,Consumer Discretionary
+BEN,0000038777,Financials
+BNY,0001390777,Financials
+BXP,0001037540,Real Estate
+C,0000831001,Financials
+CAH,0000721371,Health Care
+CAT,0000018230,Industrials
+CMCSA,0001166691,Communication Services
+CME,0001156375,Financials
+CNP,0001130310,Utilities
+COF,0000927628,Financials
+COP,0001163165,Energy
+COR,0001140859,Health Care
+CSCO,0000858877,Information Technology
+CSX,0000277948,Industrials
+CVS,0000064803,Health Care
 CVX,0000093410,Energy
+DE,0000315189,Industrials
+DGX,0001022079,Health Care
+DHR,0000313616,Health Care
+DRI,0000940944,Consumer Discretionary
+EBAY,0001065088,Consumer Discretionary
+ED,0001047862,Utilities
+EFX,0000033185,Industrials
+EIX,0000827052,Utilities
+ELV,0001156039,Health Care
+EXPD,0000746515,Industrials
+FE,0001031296,Utilities
+FITB,0000035527,Financials
+GD,0000040533,Industrials
+GE,0000040545,Industrials
+GEN,0000849399,Information Technology
+GIS,0000040704,Consumer Staples
+GOOGL,0001652044,Communication Services
+GPC,0000040987,Consumer Discretionary
+GS,0000886982,Financials
+GWW,0000277135,Industrials
+HAL,0000045012,Energy
+HON,0000773840,Industrials
+INTC,0000050863,Information Technology
+IP,0000051434,Materials
+JNJ,0000200406,Health Care
+JPM,0000019617,Financials
+KLAC,0000319201,Information Technology
+KO,0000021344,Consumer Staples
+KR,0000056873,Consumer Staples
+LEN,0000920760,Consumer Discretionary
+LH,0000920148,Health Care
+MAR,0001048286,Consumer Discretionary
+MCK,0000927653,Health Care
+MET,0001099219,Financials
+MO,0000764180,Consumer Staples
+MRSH,0000062709,Financials
+MS,0000895421,Financials
+MSFT,0000789019,Information Technology
+MTB,0000036270,Financials
+MU,0000723125,Information Technology
+NKE,0000320187,Consumer Discretionary
+NTRS,0000073124,Financials
+NUE,0000073309,Materials
+NVDA,0001045810,Information Technology
+PAYX,0000723531,Industrials
+PCAR,0000075362,Industrials
+PEG,0000788784,Utilities
+PG,0000080424,Consumer Staples
+PGR,0000080661,Financials
+PH,0000076334,Industrials
+PLD,0001045609,Real Estate
+PPG,0000079879,Materials
+RVTY,0000031791,Health Care
+SHW,0000089800,Materials
+SNA,0000091440,Industrials
+STZ,0000016918,Consumer Staples
+SYY,0000096021,Consumer Staples
+T,0000732717,Communication Services
+TFC,0000092230,Financials
+TGT,0000027419,Consumer Staples
+TJX,0000109198,Consumer Discretionary
+TXN,0000097476,Information Technology
+TXT,0000217346,Industrials
+UNH,0000731766,Health Care
+VLO,0001035002,Energy
+VMRK,0000906107,Real Estate
+VTRS,0001792044,Health Care
+WMT,0000104169,Consumer Staples
