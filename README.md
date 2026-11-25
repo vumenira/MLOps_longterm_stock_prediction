@@ -2,7 +2,7 @@
 
 Investors who hold stocks for months need to know not only the expected return of a stock but how uncertain it is.
 This project builds an ML system that predicts the 10th, 25th, 50th, 75th and 90th percentiles of a stock's 6-month return relative to the S&P 500, from price history and SEC filings.
-The predictions are produced for large US stocks (a 12-stock sample in Lab 2) and served to a portfolio analyst, together with the top features behind each forecast.
+The predictions are produced for 100 large US stocks (12 in Lab 2, expanded after it) and served to a portfolio analyst, together with the top features behind each forecast.
 Because the true return is only known 6 months after each prediction, the system monitors feature drift, interval width and, as labels mature, quantile coverage.
 The goal of the course project is not a profitable model but a reproducible, integrated and observed system, built over five labs (design, pipelines, LLM component, serving and monitoring, agent).
 
@@ -63,12 +63,13 @@ A re-pull from Yahoo is not byte-identical over time, because Yahoo recomputes `
 
 What arrives (row counts are the checksum the pipeline prints):
 
-| Batch | Prices | Filings (raw facts) |
-| --- | --- | --- |
-| 2000-01-01 .. 2026-10-01 | 86,276 rows, 13 tickers | 11,244 |
-| 2026-10-01 .. 2026-11-01 | 286 rows, 13 tickers | 86 |
+| Batch | Universe | Prices | Filings (raw facts) |
+| --- | --- | --- | --- |
+| 2000-01-01 .. 2026-10-01 (Lab 2) | 12 stocks | 86,276 rows, 13 tickers | 11,244 |
+| 2026-10-01 .. 2026-11-01 (Lab 2) | 12 stocks | 286 rows, 13 tickers | 86 |
+| 2000-01-01 .. 2026-11-25 (after Lab 2) | 100 stocks | 678,386 rows, 101 tickers | 94,217 |
 
-The data is small (about 3 MB for all history), so it is not sampled. The universe is a hand-picked 12-stock sample of the S&P 500: large companies across 7 sectors, in [universe.csv](src/mlops_longterm_stock_prediction/data/universe.csv).
+The data is small (about 25 MB for all history of 100 stocks), so it is not sampled by size. The universe is a 100-stock sample of the S&P 500, in [universe.csv](src/mlops_longterm_stock_prediction/data/universe.csv). It has the 12 Lab 2 stocks plus 88 members drawn per sector with seed 42; how they were drawn is in [design.md 5.2](docs/design.md).
 
 ## Data pipeline (Lab 2)
 
@@ -126,6 +127,22 @@ The metric is the mean pinball loss over the quantiles 0.1, 0.25, 0.5, 0.75 and 
 | LightGBM, one model per quantile (v4) | 0.0528 | 0.0515 | 0.16 / 0.57 / 0.87 |
 
 **The rule beats the model.** Six-month excess returns are close to unpredictable, and 12 stocks with overlapping labels give a small effective sample. Details and the missed q10 coverage target are in [design.md 7.2](docs/design.md).
+
+### After Lab 2: 100 stocks, GRU and LSTM
+
+Four models trained on 100 stocks, registered as versions 5–8:
+
+| Model (version) | Validation pinball | Test pinball | Test coverage q10 / q50 / q90 |
+| --- | --- | --- | --- |
+| Rule: momentum buckets (v5, `challenger`) | **0.0454** | 0.0580 | 0.20 / 0.57 / 0.88 |
+| LightGBM (v6) | 0.0455 | 0.0567 | 0.20 / 0.56 / 0.87 |
+| GRU, 60-day sequences (v7) | 0.0456 | **0.0564** | 0.20 / 0.56 / 0.89 |
+| LSTM, 60-day sequences (v8) | 0.0458 | 0.0572 | 0.20 / 0.59 / 0.89 |
+
+- Validation picks the rule, so the job put `challenger` on v5. On the test period, the GRU and LightGBM are better, but the test period is not used for selection. `champion` stays on v3 until it is moved by hand.
+- All models miss q10 coverage on the test period: the market regime of 2023–2026 is not in the features. Details are in [design.md 7.2](docs/design.md).
+- PyTorch (CPU) is installed only in the `train` and `reproduce` jobs. Locally: `uv sync --all-groups`.
+- `make reproduce VERSION=7` reproduced the GRU exactly.
 
 ### Tracking, registry and lineage
 

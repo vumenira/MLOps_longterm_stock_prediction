@@ -73,7 +73,7 @@ The optimization metric is pinball loss (the one to minimize); coverage, latency
 - **Sources:**
   - Daily OHLCV, adjusted close and the S&P 500 index (`^GSPC`) from Yahoo Finance, through `yfinance` 1.8.0. Fallback source: Stooq. **Risk:** Yahoo's API is unofficial and can change without notice.
   - XBRL fundamentals from the SEC EDGAR "company facts" API (`data.sec.gov/api/xbrl/companyfacts`), free and official. It requires a User-Agent with a contact, which is set per deployment (6.4). Tags used: `RevenueFromContractWithCustomerExcludingAssessedTax`, `Revenues`, `NetIncomeLoss`, `StockholdersEquity`, `EarningsPerShareDiluted`.
-  - Universe: [universe.csv](../src/mlops_longterm_stock_prediction/data/universe.csv), with ticker, SEC CIK and sector for 12 large S&P 500 companies across 7 sectors (AAPL, MSFT, NVDA, GOOGL, AMZN, WMT, PG, KO, JPM, JNJ, UNH, CVX). It is a hand-picked sample, not the full index, so that a batch stays at a few thousand rows. All history together is about 3 MB, so no further sampling is needed. XOM was replaced by CVX, because Exxon moved to a new SEC registrant in 2026 and its history stays under the old CIK. **Assumption:** using today's large companies introduces survivorship bias (see 6.9).
+  - Universe: [universe.csv](../src/mlops_longterm_stock_prediction/data/universe.csv), with ticker, SEC CIK and sector for 100 S&P 500 companies across 11 sectors (expanded from 12 after Lab 2, on 2026-11-25). It contains the 12 original companies (AAPL, MSFT, NVDA, GOOGL, AMZN, WMT, PG, KO, JPM, JNJ, UNH, CVX) plus 88 drawn from the current index, sampled per GICS sector in proportion to the sector sizes with seed 42. The 88 were drawn only from companies that have been in the index since 2008 or earlier and whose CIK matches the SEC ticker file. The constituents list came from Wikipedia on 2026-11-25. All history is about 25 MB, and a monthly batch is about 2,000 price rows. XOM was replaced by CVX, because Exxon moved to a new SEC registrant in 2026 and its history stays under the old CIK. **Assumption:** using today's members introduces survivorship bias (see 6.9).
 - **Batch grain:** a run of the `ingest` job processes the interval `[batch_start, batch_end)` given as job parameters, never the current time. The default grain is one calendar month. The history from 2000-01-01 to 2026-10-01 was loaded as one backfill batch, followed by monthly batches. A price batch holds the trading days in the interval. A filings batch holds the facts *filed* in the interval, so a later refiling of an old period arrives in the batch of its filing date.
 - **Layers and the data version identifier:**
   - Bronze: the raw files of each batch, as Parquet in the UC Volume `bronze.raw` under `<source>/batch_start=<date>/`.
@@ -100,7 +100,11 @@ The optimization metric is pinball loss (the one to minimize); coverage, latency
 
 - **Baseline:** a rule, 12-month momentum. The five quantiles are the empirical quantiles of the historical excess returns of stocks in the same momentum bucket, computed on the training period only. Implemented as 5 buckets whose edges are the quintiles of `ret_12m` in the training period. A row without `ret_12m` gets the unconditional training quantiles. **Would the baseline qualify as a production model?** Possibly: if the candidate does not beat it on pinball loss on the holdout, the baseline stays in production. This is checked by comparing both on the same holdout and on matured live predictions.
 - **Candidate:** gradient-boosted trees (LightGBM 4.7), one model per quantile with the quantile objective, on all 13 features. The predicted quantiles of each row are sorted, so they never cross. The parameters are in [train.yml](../src/mlops_longterm_stock_prediction/configs/train.yml) and were chosen on the validation period (5.4).
-- **Second candidate (challenger, after Lab 2):** a quantile neural network that outputs all five quantiles at once, trained on the sum of the five pinball losses. Literature suggests it can beat tree models on stock return quantiles (to be verified against the paper's setup). Trade-offs: more sensitive to feature scaling and random seeds, and slower, approximate explanations (no exact TreeSHAP), which affects the latency budget in 6.3. It enters only through the comparison rule in 5.4: it is promoted only if it beats LightGBM on pinball loss with coverage within ±5 points.
+- **Sequence challengers (added after Lab 2):** a GRU and an LSTM ([rnn.py](../src/mlops_longterm_stock_prediction/model/rnn.py)).
+  - Input: the last 60 trading days of the 12 numeric features of a ticker, standardized on the training period. Missing values are set to the mean, and short histories are left-padded.
+  - Output: all five quantiles at once from one network (one recurrent layer, 32 units), trained on the summed pinball loss. Training uses every 5th training day, because neighbouring days have almost identical labels.
+  - Training stops early on the validation pinball loss. PyTorch runs deterministic with a fixed seed and thread count, so `make reproduce` matches exactly.
+  - Trade-offs against LightGBM: PyTorch is a heavy dependency (a CPU-only wheel is installed in the training jobs only); a prediction needs 60 days of history in the request; and there is no exact TreeSHAP. Both models enter only through the comparison rule in 5.4.
 - **Features** (`gold.features`, `feature_version = v1`, one row per ticker per trading day). Training reads a fixed Delta version of this table. Serving reads its latest row per ticker.
 
 | Feature | Definition | Serving-time source |
@@ -406,6 +410,25 @@ A sign of a bug would be the opposite: a large win of LightGBM on the test perio
 
 Reproduction (`make reproduce`) reproduced both versions with a relative difference of 0.
 
+#### After Lab 2: 100 stocks and sequence models
+
+Versions 5–8 were trained on 100 stocks. All four were trained by commit `b9d9ee6` on `stocks.dev_bhnyshchenko_gold.features@v7;stocks.dev_bhnyshchenko_silver.prices@v12`. The split has 289,500 train, 24,900 validation and 70,100 test rows.
+
+| Model (version) | Validation pinball | Test pinball | Test coverage q10 / q25 / q50 / q75 / q90 | Test 80% width |
+| --- | --- | --- | --- | --- |
+| Momentum baseline (v5, `challenger`) | **0.0454** | 0.0580 | 0.20 / 0.37 / 0.57 / 0.75 / 0.88 | 0.373 |
+| LightGBM (v6) | 0.0455 | 0.0567 | 0.20 / 0.36 / 0.56 / 0.74 / 0.87 | 0.367 |
+| GRU (v7, best epoch 8) | 0.0456 | **0.0564** | 0.20 / 0.36 / 0.56 / 0.76 / 0.89 | 0.389 |
+| LSTM (v8, best epoch 1) | 0.0458 | 0.0572 | 0.20 / 0.37 / 0.59 / 0.78 / 0.89 | 0.390 |
+
+What the table shows:
+- **On validation the four models are within 0.0004 of each other and the rule is best**, so the `train` job put `challenger` on the baseline (v5). On the test period, GRU and LightGBM beat the rule by about 2.5%. The test period is not used to choose a model, so this is a finding for the next promotion review, not a reason to promote now. `champion` stays on version 3 (the 12-stock baseline) until a human moves it (5.5).
+- **More data helped the models more than a more complex model did.** With 12 stocks, LightGBM lost to the rule on both periods. With 100 stocks, it beats the rule on the test period. The GRU is only 0.5% better than LightGBM.
+- **Calibration breaks in the test period for every model.** On validation, coverage is within 2 points of nominal for all four models. On test, 20% of realized returns fall below the predicted 10th percentile instead of 10%. In 2023–2026 a few very large companies drove the cap-weighted S&P 500, so most stocks underperformed the index. That is a regime change that no feature here describes. It is the drift the Lab 4 monitoring has to catch: coverage on matured labels, alert at ±5 points (6.6).
+- The LSTM is best after its first epoch and gets worse after that; it overfits faster than the GRU.
+
+Reproduction: `make reproduce VERSION=7` (GRU) gave a relative difference of 0 on Databricks.
+
 ### 7.3 Monitoring results
 
 Placeholder; Lab 4 fills this in (dashboard screenshots, an injected drift and the alert received).
@@ -425,3 +448,5 @@ Placeholder; Lab 4 fills this in (dashboard screenshots, an injected drift and t
 | 2026-11-16 | Lab 2 | Marked the document as living: it is revised as each lab clarifies the design. |
 | 2026-11-16 | Lab 2 | Platform changed to Databricks Free Edition for the whole system; Docker + Minikube only as a secondary serving copy for learning. Updated 4, 5.3, 5.5, 6.1–6.9, 7.1, 7.4 to match. Reason: one person cannot operate the self-hosted stack; the lecturer confirmed that the pipeline matters, not the specific tools. |
 | 2026-11-19 | Lab 2 | Data, pipeline and model sections (5.2–5.4, 6.1, 6.4, 6.5, 7.2) updated to what was built: 12-stock universe, monthly batches, Delta versions as the data version, cleaning rules with row counts, quality gate moved before `load`, price/book dropped, training from 2010, results with the baseline as champion. |
+
+| 2026-11-25 | after Lab 2 | Universe expanded to 100 stocks (5.2); GRU and LSTM challengers (5.3); results of versions 5–8 (7.2). The coverage check of the quality gate now uses each ticker's own trading span, because a long backfill batch flagged a company listed in 2005 (AMP). |
