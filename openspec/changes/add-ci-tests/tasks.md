@@ -26,10 +26,10 @@
 
 ## 5. CI workflow and documentation
 
-- [ ] 5.1 Replace `.github/workflows/lint.yml` with `ci.yml` (name `ci`; steps `make setup`, `make lint`, `make format-check`, `make test`; uv cache on); verify with a pushed branch that the run is green and takes under about 2 minutes
-- [ ] 5.2 Verify that CI fails on purpose: push a temporary commit that breaks one assertion, confirm the red run, then drop the commit
-- [ ] 5.3 Update the README: CI badge, a "Tests and CI" section with the four make targets, what the tests cover and why they use synthetic data, and the scorecard Lab 1 row evidence; verify the badge renders on GitHub
-- [ ] 5.4 Add a design.md 7.5 changelog entry (CI with tests, the Lab 2 review comment it answers); verify the entry is present
+- [x] 5.1 Replace `.github/workflows/lint.yml` with `ci.yml` (name `ci`; steps `make setup`, `make lint`, `make format-check`, `make test`; uv cache on); verify with a pushed branch that the run is green and takes under about 2 minutes
+- [x] 5.2 Verify that CI fails on purpose: push a temporary commit that breaks one assertion, confirm the red run, then drop the commit
+- [x] 5.3 Update the README: CI badge, a "Tests and CI" section with the four make targets, what the tests cover and why they use synthetic data, and the scorecard Lab 1 row evidence; verify the badge renders on GitHub
+- [x] 5.4 Add a design.md 7.5 changelog entry (CI with tests, the Lab 2 review comment it answers); verify the entry is present
 
 ## 6. Branch protection
 
