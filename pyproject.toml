@@ -28,8 +28,12 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
     "ruff>=0.17.1",
 ]
 rnn = [
     "torch==2.15.0",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

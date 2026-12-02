@@ -1,10 +1,16 @@
-.PHONY: setup lint deploy ingest train promote reproduce
+.PHONY: setup lint format-check test deploy ingest train promote reproduce
 
 setup:
 	uv sync
 
 lint:
 	uv run ruff check .
+
+format-check:
+	uv run ruff format --check .
+
+test:
+	uv run pytest
 
 deploy:
 	databricks bundle deploy

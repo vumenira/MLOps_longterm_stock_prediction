@@ -1,5 +1,7 @@
 # MLOps long-term stock prediction: 6-month stock excess-return forecasting
 
+[![ci](https://github.com/vumenira/MLOps_longterm_stock_prediction/actions/workflows/ci.yml/badge.svg)](https://github.com/vumenira/MLOps_longterm_stock_prediction/actions/workflows/ci.yml)
+
 Investors who hold stocks for months need to know not only the expected return of a stock but how uncertain it is.
 This project builds an ML system that predicts the 10th, 25th, 50th, 75th and 90th percentiles of a stock's 6-month return relative to the S&P 500, from price history and SEC filings.
 The predictions are produced for 100 large US stocks (12 in Lab 2, expanded after it) and served to a portfolio analyst, together with the top features behind each forecast.
@@ -70,6 +72,34 @@ What arrives (row counts are the checksum the pipeline prints):
 | 2000-01-01 .. 2026-11-25 (after Lab 2) | 100 stocks | 678,386 rows, 101 tickers | 94,217 |
 
 The data is small (about 25 MB for all history of 100 stocks), so it is not sampled by size. The universe is a 100-stock sample of the S&P 500, in [universe.csv](src/mlops_longterm_stock_prediction/data/universe.csv). It has the 12 Lab 2 stocks plus 88 members drawn per sector with seed 42; how they were drawn is in [design.md 5.2](docs/design.md).
+
+## Tests and CI
+
+Every push and pull request runs [.github/workflows/ci.yml](.github/workflows/ci.yml). Each step is a Makefile target, so the same checks run locally before a push:
+
+```bash
+make setup          # environment from uv.lock
+make lint           # ruff check
+make format-check   # ruff format --check
+make test           # pytest, about 1 second
+```
+
+The tests in [tests/](tests/) cover the platform-independent logic in `src/`:
+
+| Test module | What it pins down |
+| --- | --- |
+| [test_dataset.py](tests/test_dataset.py) | label = stock minus benchmark forward return; `label_end`; purging at the validation and test starts |
+| [test_features_prices.py](tests/test_features_prices.py) | returns, volatility, drawdown, returns relative to the benchmark; the benchmark is not a feature row |
+| [test_features_fundamentals.py](tests/test_features_fundamentals.py) | a filing is used from the next trading day, not on its filing date; the 450-day staleness limit |
+| [test_quality.py](tests/test_quality.py) | the ×10 corrupted batch fails with the ticker and date; missing, stale and gappy tickers; a ticker listed mid-batch passes |
+| [test_transform.py](tests/test_transform.py) | the three fundamentals cleaning rules ([design.md 5.2](docs/design.md)); price deduplication |
+| [test_metrics.py](tests/test_metrics.py) | pinball loss on hand-computed values, coverage, interval width |
+| [test_baseline.py](tests/test_baseline.py) | quantiles do not cross; a row without `ret_12m` gets the unconditional quantiles |
+| [test_rnn.py](tests/test_rnn.py) | GRU / LSTM smoke test; skipped when PyTorch is missing (it is installed only in training jobs, `uv sync --all-groups` locally) |
+
+The tests use small synthetic data built in [tests/conftest.py](tests/conftest.py): prices with a constant daily return, so every expected label, return and drawdown can be computed by hand, and fundamentals with known filing dates. They need no Databricks workspace, no network and no market data, because the raw Yahoo data may not be redistributed and is not in the repository. Spark jobs in [jobs/](jobs/) are not tested in CI.
+
+Changes reach `main` through pull requests. Branch protection on `main` requires the `ci` check to pass before a merge.
 
 ## Data pipeline (Lab 2)
 
@@ -175,7 +205,7 @@ version 4 (lightgbm_quantile): original 0.051453, reproduced 0.051453, relative 
 
 | Property | Evidence a reviewer checks | Added in |
 | --- | --- | --- |
-| Repository reproducible from a clean clone | CI is green; `make setup` and `make lint` succeed on a fresh clone | Lab 1 |
+| Repository reproducible from a clean clone | [CI](https://github.com/vumenira/MLOps_longterm_stock_prediction/actions/workflows/ci.yml) is green: lint, format check and tests of labels, features, the quality gate and metrics; `make setup lint format-check test` succeeds on a fresh clone; `main` accepts only green pull requests | Lab 1 |
 | Design document exists and is current | `docs/design.md` follows the template, every section filled or marked as an assumption | Lab 1 |
 | Data versioned | `make ingest` pulls the raw data on a clean clone; models point at Delta table versions (`data_version` tag), readable with `VERSION AS OF` | Lab 2 |
 | Pipeline idempotent | The same interval run twice gives identical row counts, [above](#idempotency) | Lab 2 |
