@@ -12,7 +12,7 @@
 
 ## 3. Release
 
-- [ ] 3.1 Open a pull request; verify CI is green; merge; run `databricks bundle validate` and `make deploy`, and verify the deployed wheel's `universe.csv` contains the AES date
+- [x] 3.1 Open a pull request; verify CI is green; merge; run `databricks bundle validate` and `make deploy`, and verify the deployed wheel's `universe.csv` contains the AES date
 
 ## Workflow follow-up
 

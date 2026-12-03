@@ -64,14 +64,14 @@ The optimization metric is pinball loss (the one to minimize); coverage, latency
 
 ### 5.1 Problem statement
 
-**Framing:** probabilistic forecasting by quantile regression. For each stock and as-of date *t*, predict the quantiles q ∈ {0.10, 0.25, 0.50, 0.75, 0.90} of the excess return over the next 126 trading days, where excess return = stock total return − S&P 500 total return over the same window. P(outperform) is derived by interpolating the predicted quantiles at 0.
+**Framing:** probabilistic forecasting by quantile regression. For each stock and as-of date *t*, predict the quantiles q ∈ {0.10, 0.25, 0.50, 0.75, 0.90} of the excess return over the next 126 trading days, where excess return = stock total return − total return of SPY (the S&P 500 ETF) over the same window. Both sides come from Yahoo's dividend- and split-adjusted close, so a dividend counts the same on both sides. Versions 1–8 used the price index `^GSPC`, which has no dividends; see 7.1 and 7.2. P(outperform) is derived by interpolating the predicted quantiles at 0.
 
 **Rejected framing:** binary classification (outperform / underperform). It discards the size of the move and gives no uncertainty, so the analyst cannot tell a confident +1% from a wild +1% expectation; its single probability also cannot be checked for calibration of the spread. Another rejected framing, absolute price forecasting, is dominated by market-wide moves and is non-stationary.
 
 ### 5.2 Data
 
 - **Sources:**
-  - Daily OHLCV, adjusted close and the S&P 500 index (`^GSPC`) from Yahoo Finance, through `yfinance` 1.8.0. Fallback source: Stooq. **Risk:** Yahoo's API is unofficial and can change without notice.
+  - Daily OHLCV and adjusted close for the stocks and for the benchmark SPY (the S&P 500 ETF) from Yahoo Finance, through `yfinance` 1.8.0. The `^GSPC` rows loaded until 2026-11-24 stay in `silver.prices` as history; they get no features and are used only for the bias measurement in 7.2. Fallback source: Stooq. **Risk:** Yahoo's API is unofficial and can change without notice.
   - XBRL fundamentals from the SEC EDGAR "company facts" API (`data.sec.gov/api/xbrl/companyfacts`), free and official. It requires a User-Agent with a contact, which is set per deployment (6.4). Tags used: `RevenueFromContractWithCustomerExcludingAssessedTax`, `Revenues`, `NetIncomeLoss`, `StockholdersEquity`, `EarningsPerShareDiluted`.
   - Universe: [universe.csv](../src/mlops_longterm_stock_prediction/data/universe.csv), with ticker, SEC CIK and sector for 100 S&P 500 companies across 11 sectors (expanded from 12 after Lab 2, on 2026-11-25). It contains the 12 original companies (AAPL, MSFT, NVDA, GOOGL, AMZN, WMT, PG, KO, JPM, JNJ, UNH, CVX) plus 88 drawn from the current index, sampled per GICS sector in proportion to the sector sizes with seed 42. The 88 were drawn only from companies that have been in the index since 2008 or earlier and whose CIK matches the SEC ticker file. The constituents list came from Wikipedia on 2026-11-25. All history is about 25 MB, and a monthly batch is about 2,000 price rows. XOM was replaced by CVX, because Exxon moved to a new SEC registrant in 2026 and its history stays under the old CIK. **Assumption:** using today's members introduces survivorship bias (see 6.9).
   - Delisted members: a company that leaves the market stays in the universe with a date in the column `delisted_on`. Yahoo removes the whole price history of a delisted ticker, so prices are downloaded, and expected by the quality gate, only for listed members. SEC facts are still extracted for all members, because EDGAR keeps them. Features and labels of a delisted member come from its history already in `silver.prices`, up to its last stored day; removing it from the universe would delete that history from the features and add survivorship bias. The first case is AES, taken private on 2026-12-02 (`delisted_on = 2026-12-02`; prices stored up to 2026-11-24).
@@ -114,7 +114,7 @@ The optimization metric is pinball loss (the one to minimize); coverage, latency
 | `ret_1m`, `ret_3m`, `ret_6m`, `ret_12m` | Change of the adjusted close over 21, 63, 126, 252 trading days | Windowed aggregate computed by the pipeline from Yahoo prices up to the as-of date |
 | `vol_60d` | Standard deviation of daily returns over 60 days | Windowed aggregate, pipeline |
 | `max_drawdown_12m` | Deepest fall below the running 252-day peak, over 252 days | Windowed aggregate, pipeline |
-| `rel_ret_3m`, `rel_ret_12m` | `ret_3m` / `ret_12m` minus the same return of `^GSPC` | Windowed aggregate, pipeline (stock and `^GSPC` prices) |
+| `rel_ret_3m`, `rel_ret_12m` | `ret_3m` / `ret_12m` minus the same return of SPY | Windowed aggregate, pipeline (stock and SPY prices) |
 | `dollar_volume_20d` | Mean of close × volume over 20 days | Windowed aggregate, pipeline |
 | `pe_trailing` | Close / diluted EPS of the latest fiscal year | Close: pipeline. EPS: warehouse lookup of the latest 10-K filed strictly before the as-of date and at most 450 days old, otherwise null |
 | `revenue_growth_yoy` | Fiscal-year revenue / previous fiscal-year revenue − 1 | Warehouse lookup, same as-of rule |
@@ -157,7 +157,7 @@ All three diagrams use the component names from section 6.2.
 
 ```mermaid
 flowchart LR
-    YF["Yahoo Finance<br/>(prices, S&P 500 index)"]
+    YF["Yahoo Finance<br/>(prices, SPY)"]
     SEC["SEC EDGAR<br/>(filings, XBRL facts)"]
     CL["Constituents list<br/>(S&P 500 tickers, sectors)"]
     LBL["Label source<br/>(Yahoo prices, 126 trading days later)"]
@@ -388,6 +388,9 @@ For comparison, Lab 1 estimated about 500 USD per month for the self-hosted stac
 | **Paid data vendor** (for example Bloomberg, Refinitiv) | Point-in-time, survivorship-free data | Cost, licence, not reproducible by a reviewer | Free sources keep the repository reproducible |
 | **Self-hosted course reference stack** (MinIO, DVC, PostgreSQL, Airflow, MLflow, Feast in Docker; Minikube for serving) | Full control; runs offline; teaches every component's internals; matches the lab text one to one | About 8 services for one person to install, connect, upgrade and debug; most of the time goes to infrastructure, not to the pipeline | Databricks provides the same layers as one platform; Docker and Kubernetes are still learned through the secondary Minikube copy (6.1) |
 | **DVC for data versioning** | The course reference; Git-like workflow; storage-agnostic | A second versioning system next to Delta, with its own remote and credentials | Delta time travel versions every table write; the table version is the data version id |
+| **Benchmark `^GSPC`** (S&P 500 price index; used for versions 1–8) | The headline index; same source | No dividends, while the stocks' adjusted close includes them, so every label was about 0.9 points too high per 6 months (7.2) | Replaced by SPY, adjusted by Yahoo the same way as the stocks |
+| **Benchmark `^SP500TR`** (S&P 500 total-return index) | The official total-return series | Reinvestment computed by S&P with its own method; Yahoo's series is less used and needs a gap check | Kept as the fallback if SPY data breaks; SPY costs only its 0.09% yearly expense ratio |
+| **Equal-weighted universe average as benchmark** | Removes the mega-cap effect behind the missed q10 coverage | Answers a different question ("better than the average stock", not "better than the index") | The user's alternative is buying the index, so the index is the benchmark |
 | **Paid Databricks workspace** | No Free Edition limits (GPU, quotas, open internet, online tables) | Cost | Free Edition covers everything the labs need; revisit if a limit blocks a lab |
 
 ### 7.2 Experiment results
@@ -432,6 +435,45 @@ What the table shows:
 
 Reproduction: `make reproduce VERSION=7` (GRU) gave a relative difference of 0 on Databricks.
 
+#### Benchmark bias of the targets above (measured 2026-12-03)
+
+The labels and `rel_ret_*` features of versions 1–8 subtract the return of `^GSPC`, a price index without dividends, from stock returns that include dividends. The size of that bias is the difference between the 126-day return of SPY (total return) and of `^GSPC` on the same dates, from `silver.prices` (`adj_close`):
+
+```sql
+WITH r AS (
+  SELECT ticker, date,
+         adj_close / LAG(adj_close, 126) OVER (PARTITION BY ticker ORDER BY date) - 1 AS ret_126d
+  FROM stocks.dev_bhnyshchenko_silver.prices WHERE ticker IN ('SPY', '^GSPC')
+), d AS (
+  SELECT s.date, s.ret_126d - g.ret_126d AS diff
+  FROM r s JOIN r g ON s.date = g.date AND s.ticker = 'SPY' AND g.ticker = '^GSPC'
+  WHERE s.date BETWEEN '2010-01-01' AND '2026-11-24'
+)
+SELECT count(*), avg(diff), stddev(diff), percentile(diff, 0.05), percentile(diff, 0.95) FROM d
+```
+
+| Days | Mean | Std | 5th pct | 95th pct |
+| --- | --- | --- | --- | --- |
+| 4,250 | **+0.93 points** | 0.19 points | +0.60 | +1.20 |
+
+Every label of versions 1–8 is therefore about 0.9 percentage points too high, almost a constant shift: the 5th–95th range is only 0.6 points wide. It is small next to the width of the forecasts (the 80% interval is about 37 points wide), but it is systematic: every quantile and `p_outperform` is shifted in the same direction. Versions trained after `fix-total-return-benchmark` use SPY as the benchmark (5.1).
+
+#### SPY total-return target (versions 9–10, 2026-12-03)
+
+Versions 9 and 10 were trained by commit `154df70` on `stocks.dev_bhnyshchenko_gold.features@v10;stocks.dev_bhnyshchenko_silver.prices@v14`, `feature_version` `v2`, with the tag `benchmark=SPY`. The split is the same as for versions 5–8 (289,500 train, 24,900 validation and 70,100 test rows). Runs: baseline `c296472054664fe88ff8e08c6167f853`, LightGBM `362cb4dffd23476b9c8285dcb46e7b60`.
+
+| Model (version) | Validation pinball | Test pinball | Validation coverage q10 / q25 / q50 / q75 / q90 | Test coverage q10 / q25 / q50 / q75 / q90 | Test 80% width |
+| --- | --- | --- | --- | --- | --- |
+| Momentum baseline (v9, `champion`) | **0.0455** | 0.0578 | 0.10 / 0.26 / 0.49 / 0.73 / 0.89 | 0.20 / 0.36 / 0.57 / 0.75 / 0.88 | 0.373 |
+| LightGBM (v10) | 0.0456 | **0.0565** | 0.10 / 0.25 / 0.48 / 0.73 / 0.88 | 0.19 / 0.35 / 0.56 / 0.74 / 0.87 | 0.367 |
+
+- The target changed, so these numbers are not comparable with versions 1–8 by pinball loss.
+- The pattern is the same as with `^GSPC`: the rule is best on validation, LightGBM on test, and q10 coverage on test is about 20% for both. The fix removed a constant shift, not the calibration problem in 2022–2026.
+- `champion` was moved from v3 to v9 by hand with the reason "benchmark changed to SPY total return; new target", following the same rule as for versions 5–8: the model is chosen on validation, and the test period is not used for the choice.
+- GRU and LSTM were not retrained, to save Free Edition quota; versions 7–8 still predict the old `^GSPC` target.
+
+Reproduction: `make reproduce VERSION=9` gave original 0.057834, reproduced 0.057834, relative difference 0.
+
 ### 7.3 Monitoring results
 
 Placeholder; Lab 4 fills this in (dashboard screenshots, an injected drift and the alert received).
@@ -454,3 +496,4 @@ Placeholder; Lab 4 fills this in (dashboard screenshots, an injected drift and t
 | 2026-11-25 | after Lab 2 | Universe expanded to 100 stocks (5.2); GRU and LSTM challengers (5.3); results of versions 5–8 (7.2). The coverage check of the quality gate now uses each ticker's own trading span, because a long backfill batch flagged a company listed in 2005 (AMP). |
 | 2026-12-02 | after Lab 2 | CI now runs lint, a format check and a pytest suite on every push and pull request (workflow `ci`, replacing `lint`), and `main` requires it to pass. Reason: the Lab 2 review noted that CI only ran `ruff check`, so a change could break the labels, the quality gate or the point-in-time join and still be green. The tests use synthetic data, so they need no workspace and no market data. |
 | 2026-12-03 | after Lab 2 | Delisted universe members (5.2, 6.9): column `delisted_on`; prices and the quality gate cover only listed members, features keep the history. Reason: AES was taken private on 2026-12-02, Yahoo removed its prices, and the backfill failed with `missing tickers ['AES']`. |
+| 2026-12-03 | after Lab 2 | Benchmark changed from `^GSPC` to SPY (5.1, 5.2, 5.3 features, 7.1, 7.2): the labels and `rel_ret_*` now subtract a total return from a total return. Reason: the Lab 2 review found that `^GSPC` has no dividends, so the target was biased; the bias was measured at +0.93 points per 6 months. New `feature_version` `v2`; versions 9–10 retrained; `champion` moved to v9. |

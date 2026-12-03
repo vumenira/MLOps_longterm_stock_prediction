@@ -3,7 +3,7 @@
 [![ci](https://github.com/vumenira/MLOps_longterm_stock_prediction/actions/workflows/ci.yml/badge.svg)](https://github.com/vumenira/MLOps_longterm_stock_prediction/actions/workflows/ci.yml)
 
 Investors who hold stocks for months need to know not only the expected return of a stock but how uncertain it is.
-This project builds an ML system that predicts the 10th, 25th, 50th, 75th and 90th percentiles of a stock's 6-month return relative to the S&P 500, from price history and SEC filings.
+This project builds an ML system that predicts the 10th, 25th, 50th, 75th and 90th percentiles of a stock's 6-month return relative to the S&P 500, from price history and SEC filings. Both sides are total returns: the benchmark is the SPY ETF, whose adjusted close includes dividends like the stocks' (until 2026-12-03 it was the price index `^GSPC`, see [below](#spy-total-return-target-versions-910)).
 The predictions are produced for 100 large US stocks (12 in Lab 2, expanded after it) and served to a portfolio analyst, together with the top features behind each forecast.
 Because the true return is only known 6 months after each prediction, the system monitors feature drift, interval width and, as labels mature, quantile coverage.
 The goal of the course project is not a profitable model but a reproducible, integrated and observed system, built over five labs (design, pipelines, LLM component, serving and monitoring, agent).
@@ -70,6 +70,9 @@ What arrives (row counts are the checksum the pipeline prints):
 | 2000-01-01 .. 2026-10-01 (Lab 2) | 12 stocks | 86,276 rows, 13 tickers | 11,244 |
 | 2026-10-01 .. 2026-11-01 (Lab 2) | 12 stocks | 286 rows, 13 tickers | 86 |
 | 2000-01-01 .. 2026-11-25 (after Lab 2) | 100 stocks | 678,386 rows, 101 tickers | 94,217 |
+| 2000-01-01 .. 2026-12-01 (SPY benchmark) | 99 listed stocks + SPY (AES delisted) | 671,921 rows, 100 tickers | 94,261 |
+
+The benchmark SPY is downloaded with the stocks in every price batch and checked by the quality gate like any ticker. The SPY backfill rebuilt the features as `feature_version` `v2` (`gold.features@v8`): 671,918 rows for 100 stocks, AES up to its last trading day in silver (2026-11-24), and no rows for SPY or `^GSPC`. The `v1` rows were left in place (671,621 rows, the same before and after), so models trained on `v1` stay reproducible.
 
 The data is small (about 25 MB for all history of 100 stocks), so it is not sampled by size. The universe is a 100-stock sample of the S&P 500, in [universe.csv](src/mlops_longterm_stock_prediction/data/universe.csv). It has the 12 Lab 2 stocks plus 88 members drawn per sector with seed 42; how they were drawn is in [design.md 5.2](docs/design.md).
 
@@ -174,10 +177,25 @@ Four models trained on 100 stocks, registered as versions 5–8:
 - PyTorch (CPU) is installed only in the `train` and `reproduce` jobs. Locally: `uv sync --all-groups`.
 - `make reproduce VERSION=7` reproduced the GRU exactly.
 
+### SPY total-return target (versions 9–10)
+
+The Lab 2 review found that the target subtracted a price index without dividends (`^GSPC`) from stock returns with dividends. Measured on 2010–2026, that made every label about **0.93 points too high** per 6 months ([design.md 7.2](docs/design.md)). The benchmark is now SPY, the features are `feature_version` `v2`, and the baseline and LightGBM were retrained:
+
+| Model (version) | Validation pinball | Test pinball | Test coverage q10 / q50 / q90 |
+| --- | --- | --- | --- |
+| Rule: momentum buckets (v9, `champion`) | **0.0455** | 0.0578 | 0.20 / 0.57 / 0.88 |
+| LightGBM (v10) | 0.0456 | **0.0565** | 0.19 / 0.56 / 0.87 |
+
+- This is a different target, so the numbers are not compared with versions 1–8; the tables above stay as history.
+- `champion` was moved from v3 to v9 (`make promote VERSION=9 REASON="benchmark changed to SPY total return; new target"`), because the rule is best on validation.
+- The GRU and LSTM were not retrained, to save Free Edition quota: **versions 7–8 still predict the old `^GSPC` target.**
+- `make reproduce VERSION=9` reproduced the rule exactly.
+
 ### Tracking, registry and lineage
 
-- The `train` job ([jobs/train.py](jobs/train.py)) logs each model as a run in the MLflow experiment `stock_quantiles`: parameters, metrics, the config file, the model, and the tags `git_commit` and `data_version`.
-- It registers both models as versions of `stocks.dev_<user>_gold.excess_return_quantiles` in Unity Catalog, with the same tags.
+- The `train` job ([jobs/train.py](jobs/train.py)) logs each model as a run in the MLflow experiment `stock_quantiles`: parameters, metrics, the config file, the model, and the tags `git_commit`, `data_version` and `benchmark` (the ticker the label subtracts, `SPY` from version 9 on).
+- `make train` trains all four model kinds; `make train KINDS=baseline_momentum,lightgbm_quantile` trains only the listed ones, to save quota.
+- It registers the models as versions of `stocks.dev_<user>_gold.excess_return_quantiles` in Unity Catalog, with the same tags.
 - It puts the alias `challenger` on the version with the best validation score. `make promote` moves `champion` by hand and records the reason as a tag.
 
 ![MLflow runs](docs/img/mlflow_runs.png)
@@ -199,6 +217,7 @@ make reproduce VERSION=3
 ```
 version 3 (baseline_momentum): original 0.051402, reproduced 0.051402, relative difference 0.00e+00
 version 4 (lightgbm_quantile): original 0.051453, reproduced 0.051453, relative difference 0.00e+00
+version 9 (baseline_momentum): original 0.057834, reproduced 0.057834, relative difference 0.00e+00
 ```
 
 ## Maturity scorecard
@@ -211,4 +230,4 @@ version 4 (lightgbm_quantile): original 0.051453, reproduced 0.051453, relative 
 | Pipeline idempotent | The same interval run twice gives identical row counts, [above](#idempotency) | Lab 2 |
 | Quality gate present | A corrupted batch fails `quality_check` and skips `load`, [screenshot](docs/img/quality_gate_failed.png) | Lab 2 |
 | Experiments tracked | Every run in `stock_quantiles` has parameters, metrics, `data_version` and `git_commit`, [screenshot](docs/img/mlflow_runs.png) | Lab 2 |
-| Model registered with lineage | UC model version 3 (`champion`) tagged with `data_version` and `git_commit`; `make reproduce VERSION=3` rebuilds it | Lab 2 |
+| Model registered with lineage | UC model version 9 (`champion`) tagged with `data_version`, `git_commit` and `benchmark`; `make reproduce VERSION=9` rebuilds it (version 3, the Lab 2 champion, too) | Lab 2 |
