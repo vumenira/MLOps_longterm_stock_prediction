@@ -33,4 +33,4 @@
 
 ## 6. Branch protection
 
-- [ ] 6.1 Open a pull request with this change, merge it with CI green, then enable branch protection on `main` (require pull requests and the `ci` check); verify that the branch rule in GitHub Settings → Branches lists `ci` as required
+- [x] 6.1 Open a pull request with this change, merge it with CI green, then enable branch protection on `main` (require pull requests and the `ci` check); verify that the branch rule in GitHub Settings → Branches lists `ci` as required
