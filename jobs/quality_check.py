@@ -7,7 +7,11 @@ from mlops_longterm_stock_prediction.pipeline.quality import (
     check_fundamentals,
     check_prices,
 )
-from mlops_longterm_stock_prediction.universe import BENCHMARK, load_universe
+from mlops_longterm_stock_prediction.universe import (
+    BENCHMARK,
+    listed_tickers,
+    load_universe,
+)
 
 
 class QualityGateFailed(Exception):
@@ -24,7 +28,7 @@ def main() -> None:
     prices = pd.read_parquet(stage("prices"))
     fundamentals = pd.read_parquet(stage("fundamentals"))
 
-    expected = [*load_universe()["ticker"], BENCHMARK]
+    expected = [*listed_tickers(load_universe()), BENCHMARK]
     failures = check_prices(prices, expected) + check_fundamentals(fundamentals)
 
     if failures:

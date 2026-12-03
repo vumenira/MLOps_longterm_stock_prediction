@@ -7,6 +7,11 @@ from mlops_longterm_stock_prediction.pipeline.quality import (
     check_fundamentals,
     check_prices,
 )
+from mlops_longterm_stock_prediction.universe import (
+    BENCHMARK,
+    listed_tickers,
+    load_universe,
+)
 
 TICKERS = ["AAA", "BBB"]
 
@@ -75,3 +80,20 @@ def test_filed_before_period_end_fails(fundamentals):
     assert check_fundamentals(fundamentals) == [
         "fundamentals: filed before the period ended"
     ]
+
+
+def universe_batch(make_prices, tickers):
+    return make_prices({t: constant_growth(0.001, days=20) for t in tickers})
+
+
+def test_batch_without_delisted_member_passes(make_prices):
+    expected = [*listed_tickers(load_universe()), BENCHMARK]
+    assert "AES" not in expected
+    assert check_prices(universe_batch(make_prices, expected), expected) == []
+
+
+def test_batch_missing_listed_member_still_fails(make_prices):
+    expected = [*listed_tickers(load_universe()), BENCHMARK]
+    present = [t for t in expected if t != "AAPL"]
+    failures = check_prices(universe_batch(make_prices, present), expected)
+    assert failures == ["prices: missing tickers ['AAPL']"]
