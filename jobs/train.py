@@ -9,7 +9,12 @@ from mlops_longterm_stock_prediction.model.tracking import (
     log_model_run,
     register,
 )
-from mlops_longterm_stock_prediction.model.train import train_and_evaluate
+from mlops_longterm_stock_prediction.model.train import (
+    MODEL_KINDS,
+    parse_kinds,
+    train_and_evaluate,
+)
+from mlops_longterm_stock_prediction.universe import BENCHMARK
 
 
 def latest_version(spark, table: str) -> int:
@@ -27,6 +32,7 @@ def main() -> None:
     parser.add_argument("--experiment", required=True)
     parser.add_argument("--model-name", required=True)
     parser.add_argument("--git-commit", required=True)
+    parser.add_argument("--kinds", type=parse_kinds, default=MODEL_KINDS)
     args = parser.parse_args()
 
     spark = SparkSession.builder.getOrCreate()
@@ -35,6 +41,7 @@ def main() -> None:
     prices_version = latest_version(spark, prices_table)
     lineage = {
         "git_commit": args.git_commit,
+        "benchmark": BENCHMARK,
         "data_version": f"{features_table}@v{features_version};{prices_table}@v{prices_version}",
         "features_table": features_table,
         "features_table_version": str(features_version),
@@ -45,7 +52,9 @@ def main() -> None:
     features = read_version(spark, features_table, features_version)
     prices = read_version(spark, prices_table, prices_version)
     config = load_config()
-    models, results, sizes, splits = train_and_evaluate(features, prices, config)
+    models, results, sizes, splits = train_and_evaluate(
+        features, prices, config, kinds=args.kinds
+    )
 
     mlflow.set_registry_uri("databricks-uc")
     mlflow.set_experiment(args.experiment)

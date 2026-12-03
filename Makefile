@@ -19,7 +19,7 @@ ingest:
 	databricks bundle run ingest --params batch_start=$(BATCH_START),batch_end=$(BATCH_END)
 
 train:
-	databricks bundle run train
+	databricks bundle run train $(if $(KINDS),--params '"kinds=$(KINDS)"')
 
 promote:
 	uv run python scripts/model_info.py promote $(VERSION) --reason "$(REASON)"

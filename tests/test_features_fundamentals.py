@@ -1,5 +1,6 @@
 import pandas as pd
 import pytest
+from conftest import TICKERS
 
 from mlops_longterm_stock_prediction.features.fundamentals import (
     add_fundamentals,
@@ -11,7 +12,9 @@ from mlops_longterm_stock_prediction.features.prices import price_features
 @pytest.fixture
 def features(price_panel, fundamentals):
     out = add_fundamentals(
-        price_features(price_panel), price_panel, fiscal_year_snapshots(fundamentals)
+        price_features(price_panel, TICKERS),
+        price_panel,
+        fiscal_year_snapshots(fundamentals),
     )
     return out.set_index(["ticker", "date"])
 

@@ -8,6 +8,7 @@ from mlops_longterm_stock_prediction.model.dataset import (
 )
 from mlops_longterm_stock_prediction.model.metrics import evaluate
 from mlops_longterm_stock_prediction.model.quantile_lgbm import QuantileLGBM
+from mlops_longterm_stock_prediction.universe import load_universe
 
 MODEL_KINDS = (
     "baseline_momentum",
@@ -23,12 +24,22 @@ CONFIG_SECTION = {
 }
 
 
+def parse_kinds(text: str) -> tuple[str, ...]:
+    kinds = tuple(k.strip() for k in text.split(",") if k.strip())
+    unknown = set(kinds) - set(MODEL_KINDS)
+    if not kinds or unknown:
+        raise ValueError(f"kinds must be a subset of {MODEL_KINDS}, got {text!r}")
+    return kinds
+
+
 def make_dataset(features: pd.DataFrame, prices: pd.DataFrame, config: dict):
     """Returns the splits and the full labeled panel (sequence models read history
     from it)."""
     features = features[features["feature_version"] == config["feature_version"]]
     labels = excess_return_labels(
-        prices.assign(date=pd.to_datetime(prices["date"])), config["horizon_days"]
+        prices.assign(date=pd.to_datetime(prices["date"])),
+        config["horizon_days"],
+        load_universe()["ticker"],
     )
     data = (
         features.assign(date=pd.to_datetime(features["date"]))

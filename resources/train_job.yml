@@ -7,6 +7,10 @@ resources:
     train:
       name: train
 
+      parameters:
+        - name: kinds
+          default: baseline_momentum,lightgbm_quantile,gru_quantile,lstm_quantile
+
       environments:
         - environment_key: default
           spec:
@@ -32,6 +36,8 @@ resources:
               - ${var.catalog}.${resources.schemas.gold.name}.excess_return_quantiles
               - --git-commit
               - ${bundle.git.commit}
+              - --kinds
+              - "{{job.parameters.kinds}}"
 
     reproduce:
       name: reproduce
