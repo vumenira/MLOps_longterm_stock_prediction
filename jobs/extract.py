@@ -10,7 +10,11 @@ from mlops_longterm_stock_prediction.ingest.filings import (
 )
 from mlops_longterm_stock_prediction.ingest.prices import fetch_prices
 from mlops_longterm_stock_prediction.pipeline.layout import bronze_dir
-from mlops_longterm_stock_prediction.universe import BENCHMARK, load_universe
+from mlops_longterm_stock_prediction.universe import (
+    BENCHMARK,
+    listed_tickers,
+    load_universe,
+)
 
 SEC_REQUEST_PAUSE_SECONDS = 0.2
 
@@ -22,7 +26,7 @@ def batch_dir(raw_dir: str, source: str, batch_start: str) -> Path:
 
 
 def extract_prices(universe: pd.DataFrame, args: argparse.Namespace) -> None:
-    tickers = [*universe["ticker"], BENCHMARK]
+    tickers = [*listed_tickers(universe), BENCHMARK]
     prices = fetch_prices(tickers, args.batch_start, args.batch_end)
 
     out = batch_dir(args.raw_dir, "prices", args.batch_start) / "prices.parquet"
