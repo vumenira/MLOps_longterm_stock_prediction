@@ -2,7 +2,7 @@ from importlib.resources import files
 
 import pandas as pd
 
-BENCHMARK = "^GSPC"
+BENCHMARK = "SPY"
 
 
 def load_universe() -> pd.DataFrame:

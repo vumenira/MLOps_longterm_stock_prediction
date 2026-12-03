@@ -73,12 +73,15 @@ def add_fundamentals(
 
 if __name__ == "__main__":
     from mlops_longterm_stock_prediction.features.prices import price_features
+    from mlops_longterm_stock_prediction.universe import load_universe
 
     prices = pd.read_parquet("data_sample/silver_prices.parquet")
     fundamentals = pd.read_parquet("data_sample/silver_fundamentals.parquet")
     snapshots = fiscal_year_snapshots(fundamentals)
     print(snapshots[snapshots["ticker"] == "AAPL"].tail(3).to_string())
 
-    features = add_fundamentals(price_features(prices), prices, snapshots)
+    features = add_fundamentals(
+        price_features(prices, load_universe()["ticker"]), prices, snapshots
+    )
     print(features[features["ticker"] == "AAPL"].tail(3).T)
     print(features[FUNDAMENTAL_FEATURES].describe().T[["count", "mean", "min", "max"]])

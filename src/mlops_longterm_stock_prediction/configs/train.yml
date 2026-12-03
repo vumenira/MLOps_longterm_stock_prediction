@@ -1,6 +1,6 @@
 horizon_days: 126
 quantiles: [0.10, 0.25, 0.50, 0.75, 0.90]
-feature_version: v1
+feature_version: v2
 
 split:
   train_start: "2010-01-01"

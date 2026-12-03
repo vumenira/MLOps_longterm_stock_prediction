@@ -11,7 +11,7 @@ from mlops_longterm_stock_prediction.features.prices import (
 )
 from mlops_longterm_stock_prediction.universe import load_universe
 
-FEATURE_VERSION = "v1"
+FEATURE_VERSION = "v2"
 FEATURES = [*PRICE_FEATURES, *FUNDAMENTAL_FEATURES, "sector"]
 
 
@@ -24,7 +24,9 @@ def build_features(prices: pd.DataFrame, fundamentals: pd.DataFrame) -> pd.DataF
     sectors = load_universe()[["ticker", "sector"]]
 
     features = add_fundamentals(
-        price_features(prices), prices, fiscal_year_snapshots(fundamentals)
+        price_features(prices, sectors["ticker"]),
+        prices,
+        fiscal_year_snapshots(fundamentals),
     )
     return (
         features.merge(sectors, on="ticker", how="left")

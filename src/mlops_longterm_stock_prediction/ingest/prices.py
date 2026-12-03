@@ -40,8 +40,6 @@ def fetch_prices(tickers: list[str], start: str, end: str) -> pd.DataFrame:
 
 
 if __name__ == "__main__":
-    df = fetch_prices(
-        ["AAPL", "MSFT", "^GSPC", "NOTATICKER"], "2026-10-01", "2026-11-01"
-    )
+    df = fetch_prices(["AAPL", "MSFT", "SPY", "NOTATICKER"], "2026-10-01", "2026-11-01")
     print(df)
     print(df.groupby("ticker").size())

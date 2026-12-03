@@ -1,10 +1,18 @@
+from collections.abc import Iterable
+
 import pandas as pd
 
 from mlops_longterm_stock_prediction.universe import BENCHMARK
 
 
-def excess_return_labels(prices: pd.DataFrame, horizon: int) -> pd.DataFrame:
-    """Stock minus S&P 500 return over the next `horizon` trading days.
+def excess_return_labels(
+    prices: pd.DataFrame,
+    horizon: int,
+    tickers: Iterable[str],
+    benchmark: str = BENCHMARK,
+) -> pd.DataFrame:
+    """Stock minus benchmark total return over the next `horizon` trading days,
+    for `tickers` only.
 
     `label_end` is the date the label becomes known; rows near the end of the
     history have no label yet (NaN).
@@ -14,9 +22,9 @@ def excess_return_labels(prices: pd.DataFrame, horizon: int) -> pd.DataFrame:
     df["forward_return"] = by_ticker["adj_close"].shift(-horizon) / df["adj_close"] - 1
     df["label_end"] = by_ticker["date"].shift(-horizon)
 
-    benchmark = df.loc[df["ticker"] == BENCHMARK, ["date", "forward_return"]]
-    df = df[df["ticker"] != BENCHMARK].merge(
-        benchmark, on="date", how="left", suffixes=("", "_benchmark")
+    benchmark_returns = df.loc[df["ticker"] == benchmark, ["date", "forward_return"]]
+    df = df[df["ticker"].isin(list(tickers))].merge(
+        benchmark_returns, on="date", how="left", suffixes=("", "_benchmark")
     )
     df["label"] = df["forward_return"] - df["forward_return_benchmark"]
     return df[["ticker", "date", "label_end", "label"]]

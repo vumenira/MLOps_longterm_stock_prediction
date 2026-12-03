@@ -7,6 +7,7 @@ from mlops_longterm_stock_prediction.universe import BENCHMARK
 START = "2020-01-01"
 DAYS = 600
 
+TICKERS = ["AAA", "BBB"]
 DAILY_GROWTH = {"AAA": 0.001, "BBB": -0.0005, BENCHMARK: 0.0004}
 
 

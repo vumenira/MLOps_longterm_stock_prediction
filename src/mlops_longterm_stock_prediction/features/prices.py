@@ -1,6 +1,8 @@
+from collections.abc import Iterable
+
 import pandas as pd
 
-from mlops_longterm_stock_prediction.universe import BENCHMARK
+from mlops_longterm_stock_prediction.universe import BENCHMARK, load_universe
 
 TRADING_DAYS = {"1m": 21, "3m": 63, "6m": 126, "12m": 252}
 
@@ -17,7 +19,11 @@ PRICE_FEATURES = [
 ]
 
 
-def price_features(prices: pd.DataFrame) -> pd.DataFrame:
+def price_features(
+    prices: pd.DataFrame, tickers: Iterable[str], benchmark: str = BENCHMARK
+) -> pd.DataFrame:
+    """Features for `tickers` only; any other ticker in `prices` (an old
+    benchmark, the benchmark itself) is ignored."""
     df = prices.sort_values(["ticker", "date"]).copy()
     by_ticker = df.groupby("ticker")
     price = by_ticker["adj_close"]
@@ -42,9 +48,9 @@ def price_features(prices: pd.DataFrame) -> pd.DataFrame:
         .transform(lambda v: v.rolling(20).mean())
     )
 
-    benchmark = df.loc[df["ticker"] == BENCHMARK, ["date", "ret_3m", "ret_12m"]]
-    df = df[df["ticker"] != BENCHMARK].merge(
-        benchmark, on="date", how="left", suffixes=("", "_benchmark")
+    benchmark_returns = df.loc[df["ticker"] == benchmark, ["date", "ret_3m", "ret_12m"]]
+    df = df[df["ticker"].isin(list(tickers))].merge(
+        benchmark_returns, on="date", how="left", suffixes=("", "_benchmark")
     )
     df["rel_ret_3m"] = df["ret_3m"] - df["ret_3m_benchmark"]
     df["rel_ret_12m"] = df["ret_12m"] - df["ret_12m_benchmark"]
@@ -54,7 +60,7 @@ def price_features(prices: pd.DataFrame) -> pd.DataFrame:
 
 if __name__ == "__main__":
     prices = pd.read_parquet("data_sample/silver_prices.parquet")
-    features = price_features(prices)
+    features = price_features(prices, load_universe()["ticker"])
     print(features.tail(3).T)
     print(features[PRICE_FEATURES].describe().T[["count", "mean", "min", "max"]])
     print("benchmark rows:", (features["ticker"] == BENCHMARK).sum())
