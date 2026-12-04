@@ -1,0 +1,35 @@
+resources:
+  experiments:
+    filing_qa:
+      name: /Workspace/Users/${workspace.current_user.userName}/filing_qa
+
+  jobs:
+    build_index:
+      name: build_index
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"
+            dependencies:
+              - ../dist/*.whl
+              - ${var.torch_x86}
+              - ${var.torch_arm}
+              - sentence-transformers==6.3.0
+
+      tasks:
+        - task_key: build_index
+          environment_key: default
+          spark_python_task:
+            python_file: ../jobs/build_index.py
+            parameters:
+              - --raw-dir
+              - /Volumes/${var.catalog}/${resources.schemas.bronze.name}/${resources.volumes.raw.name}
+              - --silver
+              - ${var.catalog}.${resources.schemas.silver.name}
+              - --gold
+              - ${var.catalog}.${resources.schemas.gold.name}
+              - --rag-dir
+              - /Volumes/${var.catalog}/${resources.schemas.gold.name}/${resources.volumes.rag.name}
+              - --sec-user-agent
+              - ${var.sec_user_agent}

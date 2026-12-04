@@ -13,3 +13,6 @@ wheels/
 labs/
 .databricks/
 data_sample/
+
+# local caches
+.cache/

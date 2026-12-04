@@ -1,0 +1,50 @@
+index:
+  tickers: [AAPL, MSFT, NVDA, GOOGL, AMZN, WMT, PG, KO, JPM, JNJ, UNH, CVX]
+  form: 10-K
+  sections: ["1A", "7"]
+  min_section_words: 1000
+  # A section is the longest text between a line matching start and the next line matching end
+  section_patterns:
+    "1A":
+      start: 'item\s*1a\b\W*risk\s+factors'
+      end: 'item\s*(1b|1c|2)\b'
+    "7":
+      start: 'item\s*7\b\W*management\W*s\s+discussion'
+      end: 'item\s*(7a|8)\b'
+  # These 10-Ks put the MD&A in an annual-report part and only refer to it under Item 7
+  section_overrides:
+    JPM:
+      "7":
+        start: 'management\W*s discussion and analysis$'
+        end: 'management\W*s report on internal control over financial reporting$'
+    CVX:
+      "7":
+        start: 'management\W*s discussion and analysis of financial condition and results of operations financial table of contents$'
+        end: 'management\W*s responsibility for financial statements$'
+  chunk_words: 300
+  overlap_words: 50
+  embedding_model: sentence-transformers/all-MiniLM-L6-v2
+
+retrieval:
+  top_k: 5
+
+llm:
+  # null = <host of the Databricks CLI profile>/serving-endpoints
+  base_url: null
+  answer_model: databricks-meta-llama-3-3-70b-instruct
+  judge_model: databricks-qwen3-next-80b-a3b-instruct
+  generation_model: databricks-qwen3-next-80b-a3b-instruct
+  temperature: 0.0
+  max_tokens: 512
+  max_retries: 4
+  # Free Edition is not billed; list price = DBU per 1M tokens (pay-per-token table) x 0.07 USD/DBU (AWS us-east-1 base rate)
+  prices_usd_per_million_tokens:
+    source: https://www.databricks.com/product/pricing/foundation-model-serving
+    checked: "2026-12-04"
+    usd_per_dbu: 0.07
+    databricks-meta-llama-3-3-70b-instruct:
+      input: 0.50
+      output: 1.50
+    databricks-qwen3-next-80b-a3b-instruct:
+      input: 0.15
+      output: 1.20
