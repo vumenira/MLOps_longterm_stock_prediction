@@ -279,6 +279,14 @@ Results on 2026-12-04 (all runs: commit `1c6ab43`, `index_sha` `2fb4ab0d4038`, `
 
 The actual cost is 0 USD on Free Edition. The list price uses the pay-per-token rates in `rag.yml` and includes the judge calls. Retrieval lifts the answer score from 0.57 to 0.94, and k = 5 is the default. The judge agrees with 12 hand-scored answers exactly in 0.83 of cases and within ±1 in 0.92; it is lenient on refusals. Analysis: [design.md 7.2](docs/design.md).
 
+The figures below are drawn from the MLflow API by [scripts/render_filing_qa_figures.py](scripts/render_filing_qa_figures.py) (`uv run python scripts/render_filing_qa_figures.py`), not captured from the UI. In the workspace: **Experiments** → `filing_qa`.
+
+![filing_qa runs](docs/img/filing_qa_runs.png)
+
+![Hit rate and answer score by top-k](docs/img/filing_qa_sweep.png)
+
+![rag_k5 parameters and artifacts](docs/img/filing_qa_run_detail.png)
+
 ## Maturity scorecard
 
 | Property | Evidence a reviewer checks | Added in |
@@ -290,6 +298,6 @@ The actual cost is 0 USD on Free Edition. The list price uses the pay-per-token 
 | Quality gate present | A corrupted batch fails `quality_check` and skips `load`, [screenshot](docs/img/quality_gate_failed.png) | Lab 2 |
 | Experiments tracked | Every run in `stock_quantiles` has parameters, metrics, `data_version` and `git_commit`, [screenshot](docs/img/mlflow_runs.png) | Lab 2 |
 | Model registered with lineage | UC model version 9 (`champion`) tagged with `data_version`, `git_commit` and `benchmark`; `make reproduce VERSION=9` rebuilds it (version 3, the Lab 2 champion, too) | Lab 2 |
-| LLM component evaluated | `make eval MODE=retrieval` and `MODE=rag` log hit rate, MRR and the judge's answer score on the 36-question [evaluation set](eval/filing_qa.jsonl) to the MLflow experiment `filing_qa`, next to the no-retrieval baseline; `make index` rebuilds the index and prints 24 documents, 1,249 chunks | Lab 3 |
-| Prompts versioned | Prompts are files in [prompts/](src/mlops_longterm_stock_prediction/prompts/); every `filing_qa` run has a `prompt_sha.<name>` parameter and the prompt file as an artifact | Lab 3 |
+| LLM component evaluated | `make eval MODE=retrieval` and `MODE=rag` log hit rate, MRR and the judge's answer score on the 36-question [evaluation set](eval/filing_qa.jsonl) to the MLflow experiment `filing_qa`, next to the no-retrieval baseline; `make index` rebuilds the index and prints 24 documents, 1,249 chunks, [figure](docs/img/filing_qa_runs.png) | Lab 3 |
+| Prompts versioned | Prompts are files in [prompts/](src/mlops_longterm_stock_prediction/prompts/); every `filing_qa` run has a `prompt_sha.<name>` parameter and the prompt file as an artifact, [figure](docs/img/filing_qa_run_detail.png) | Lab 3 |
 | Cost and latency recorded | Every `filing_qa` run that calls the LLM logs tokens in and out as reported by the API, the actual cost (0 USD) and the list-price cost, and p50 / p95 latency over 36 calls, the first call included | Lab 3 |
