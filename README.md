@@ -220,6 +220,36 @@ version 4 (lightgbm_quantile): original 0.051453, reproduced 0.051453, relative 
 version 9 (baseline_momentum): original 0.057834, reproduced 0.057834, relative difference 0.00e+00
 ```
 
+## Filing Q&A (Lab 3)
+
+### Corpus and index
+
+`make index` runs the Databricks job `build_index`. It downloads the latest 10-K of the 12 Lab 2 companies from EDGAR, keeping the HTML in `raw/filings_text/` of the bronze Volume. It cuts out Item 1A (Risk Factors) and Item 7 (MD&A), and the quality gate fails the run if a section is missing or under 1,000 words. It then splits the sections into 300-word chunks with 50 words of overlap, embeds them with `all-MiniLM-L6-v2` on CPU, and writes `silver.filing_sections`, `gold.filing_chunks` (365-day retention) and the snapshot `/Volumes/stocks/dev_<user>_gold/rag/chunks.parquet`. All settings are in [rag.yml](src/mlops_longterm_stock_prediction/configs/rag.yml).
+
+```bash
+make deploy
+make index      # prints: documents: 24, chunks: 1249, index_sha: 2fb4ab0d4038
+```
+
+Two runs on 2026-12-04 printed the same counts: 24 documents and 1,249 chunks. The tables were at `@v1`, then `@v2`. Every chunk row carries `index_sha` `2fb4ab0d4038`. The evaluation used these filings:
+
+| Ticker | Accession | Filed | Item 1A words | Item 7 words |
+| --- | --- | --- | --- | --- |
+| AAPL | 0000320193-26-000026 | 2026-11-03 | 12,332 | 2,712 |
+| MSFT | 0001193125-26-323660 | 2026-07-29 | 11,727 | 7,658 |
+| NVDA | 0001045810-26-000021 | 2026-02-25 | 17,127 | 5,249 |
+| GOOGL | 0001652044-26-000018 | 2026-02-05 | 12,625 | 7,868 |
+| AMZN | 0001018724-26-000004 | 2026-02-06 | 8,809 | 6,872 |
+| WMT | 0000104169-26-000055 | 2026-03-13 | 13,559 | 8,958 |
+| PG | 0000080424-26-000103 | 2026-08-04 | 5,442 | 13,883 |
+| KO | 0001628280-26-010047 | 2026-02-20 | 13,502 | 16,669 |
+| JPM | 0001628280-26-008131 | 2026-02-13 | 15,516 | 58,550 |
+| JNJ | 0000200406-26-000016 | 2026-02-11 | 6,280 | 9,897 |
+| UNH | 0000731766-26-000062 | 2026-03-02 | 9,823 | 7,280 |
+| CVX | 0000093410-26-000078 | 2026-02-24 | 4,961 | 14,772 |
+
+When a company files a new 10-K, a rebuild picks it up. That changes the counts and the Delta version, and the evaluation runs record which version they used.
+
 ## Maturity scorecard
 
 | Property | Evidence a reviewer checks | Added in |

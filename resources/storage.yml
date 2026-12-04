@@ -19,3 +19,8 @@ resources:
       schema_name: ${resources.schemas.bronze.name}
       name: raw
       comment: Raw files per source and batch, for example prices/batch_start=2026-10-01/
+    rag:
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.gold.name}
+      name: rag
+      comment: Parquet snapshot of the filing chunk index (gold.filing_chunks), read by the evaluation on the laptop

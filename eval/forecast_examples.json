@@ -1,0 +1,58 @@
+[
+  {
+    "ticker": "JNJ",
+    "as_of": "2026-11-30",
+    "model": "stocks.dev_bhnyshchenko_gold.excess_return_quantiles",
+    "model_version": "9",
+    "alias": "champion",
+    "quantiles": {
+      "q0.1": -0.1547,
+      "q0.25": -0.0814,
+      "q0.5": 0.0019,
+      "q0.75": 0.0873,
+      "q0.9": 0.1715
+    }
+  },
+  {
+    "ticker": "JPM",
+    "as_of": "2026-11-30",
+    "model": "stocks.dev_bhnyshchenko_gold.excess_return_quantiles",
+    "model_version": "9",
+    "alias": "champion",
+    "quantiles": {
+      "q0.1": -0.167,
+      "q0.25": -0.0889,
+      "q0.5": 0.0,
+      "q0.75": 0.0898,
+      "q0.9": 0.1791
+    }
+  },
+  {
+    "ticker": "KO",
+    "as_of": "2026-11-30",
+    "model": "stocks.dev_bhnyshchenko_gold.excess_return_quantiles",
+    "model_version": "9",
+    "alias": "champion",
+    "quantiles": {
+      "q0.1": -0.1547,
+      "q0.25": -0.0814,
+      "q0.5": 0.0019,
+      "q0.75": 0.0873,
+      "q0.9": 0.1715
+    }
+  },
+  {
+    "ticker": "NVDA",
+    "as_of": "2026-11-30",
+    "model": "stocks.dev_bhnyshchenko_gold.excess_return_quantiles",
+    "model_version": "9",
+    "alias": "champion",
+    "quantiles": {
+      "q0.1": -0.1994,
+      "q0.25": -0.0997,
+      "q0.5": 0.0099,
+      "q0.75": 0.1269,
+      "q0.9": 0.2502
+    }
+  }
+]

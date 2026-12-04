@@ -288,7 +288,7 @@ The column "This project" lists what actually runs. The course reference stack a
 | Model and data monitoring (Lab 4) | Evidently in a scheduled Databricks job, AI/BI dashboard, SQL alert by email | Evidently in a K8s CronJob | SageMaker Model Monitor | Vertex AI Model Monitoring | Azure ML model monitoring |
 | Service metrics (Lab 4) | Serving endpoint metrics in Databricks. Prometheus + Grafana for the Minikube copy | Prometheus + Grafana | Amazon CloudWatch | Cloud Monitoring | Azure Monitor |
 | Vector store (Lab 3) | Databricks Vector Search (1 endpoint on Free Edition) | pgvector 0.8.7 | OpenSearch Serverless | Vertex AI Vector Search | Azure AI Search |
-| LLM inference (Lab 3) | Databricks Foundation Model APIs (pay-per-token, no local GPU needed) | vLLM 0.30.0 or an API | Amazon Bedrock | Vertex AI generative AI | Azure OpenAI |
+| LLM inference (Lab 3) | Databricks Foundation Model APIs (pay-per-token, OpenAI-compatible, no local GPU needed): answers by `databricks-meta-llama-3-3-70b-instruct`, judge and question generation by `databricks-qwen3-next-80b-a3b-instruct` | vLLM 0.30.0 or an API | Amazon Bedrock | Vertex AI generative AI | Azure OpenAI |
 
 Spark and Kafka are **not needed**. The data is daily and small (500 tickers × ~6,500 days ≈ 3 million price rows), so pandas on serverless compute is enough. The Delta tables are read with Spark only to load them into pandas.
 
@@ -299,6 +299,12 @@ Spark and Kafka are **not needed**. The data is daily and small (500 tickers × 
 - No online tables.
 - Outbound internet is limited to trusted domains. Yahoo and SEC were verified as reachable on 2026-11-16.
 - No SLA, and accounts that stay inactive for a long time may be deleted.
+
+**Lab 3 spike (2026-12-04):**
+- `databricks serving-endpoints list` shows 8 pay-per-token chat endpoints (gpt-oss 120B/20B, Qwen3-Next 80B, Qwen3.5 122B, Gemma 3 12B, Llama 3.1 8B, Llama 3.3 70B, Llama 4 Maverick) and 3 embedding endpoints, all READY.
+- One chat request per model from the laptop through the `openai` client (base URL `<workspace>/serving-endpoints`, token from the Databricks CLI profile) returned `usage` tokens. Llama 3.3 70B: 51 in, 55 out, 1.65 s, model id `meta-llama-3.3-70b-instruct-121024`. Qwen3-Next 80B: 25 in, 43 out, 0.81 s, model id `qwen3-next-instruct-091725`. gpt-oss-120b spent the 60-token limit on hidden reasoning and returned empty text, so the reasoning models are not used.
+- Chosen: Llama 3.3 70B answers. Qwen3-Next 80B judges and generates questions, a different model family, which reduces self-preference bias. Neither is a reasoning model, so the reported tokens are the visible ones.
+- A one-off serverless run fetched the JNJ 10-K (`jnj-20251228.htm`, filed 2026-02-11, 3.7 MB) from `www.sec.gov/Archives` with the SEC User-Agent: HTTP 200 in 0.2 s. The 10-K download therefore runs inside the `build_index` job, and the laptop fallback is not needed.
 
 Mitigation: everything is code in git, so `databricks bundle deploy` rebuilds the jobs in any workspace, including a reviewer's own Free Edition account. Screenshots of every required run are kept in `docs/img/`.
 
