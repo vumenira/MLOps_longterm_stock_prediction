@@ -44,10 +44,10 @@
 ## 8. Evaluation runs
 
 - [x] 8.1 Implement `rag/evaluate.py`: relevance by overlap with the evidence span, hit rate@k and MRR@k, the judge call and its score parsing, latency percentiles, token totals, cost from the config, and MLflow logging of all parameters, tags and prompt artifacts listed in the `llm-evaluation` spec; add tests of the metrics on hand-made rankings (a hit at rank 2 gives RR 0.5, no hit gives 0) and of the percentiles; verify `make test` passes
-- [ ] 8.2 Add `make eval` with a mode argument (`baseline`, `retrieval`, `rag`); run `baseline`; verify a `baseline_no_retrieval` run in the experiment `filing_qa` with the judge score, tokens, cost, p50 and p95
-- [ ] 8.3 Run the `retrieval` sweep for top-k 1, 3, 5, 10; verify four runs with identical settings except top-k; if hit rate@5 is close to 1.0, harden the questions (task 7.2) and rerun
-- [ ] 8.4 Run `rag` for top-k 3, 5 and 10; verify three runs with retrieval and answer metrics, tokens, cost and latency
-- [ ] 8.5 Score 12 answers by hand with the judge's rubric and log the agreement (exact and within ±1) to the chosen `rag` run; verify the metrics appear in MLflow
+- [x] 8.2 Add `make eval` with a mode argument (`baseline`, `retrieval`, `rag`); run `baseline`; verify a `baseline_no_retrieval` run in the experiment `filing_qa` with the judge score, tokens, cost, p50 and p95
+- [x] 8.3 Run the `retrieval` sweep for top-k 1, 3, 5, 10; verify four runs with identical settings except top-k; if hit rate@5 is close to 1.0, harden the questions (task 7.2) and rerun
+- [x] 8.4 Run `rag` for top-k 3, 5 and 10; verify three runs with retrieval and answer metrics, tokens, cost and latency
+- [x] 8.5 Score 12 answers by hand with the judge's rubric and log the agreement (exact and within ±1) to the chosen `rag` run; verify the metrics appear in MLflow
 - [ ] 8.6 Optional: a chunk-size sweep (200, 300, 500 words) on the laptop from the corpus snapshot; verify three runs with distinct `index_sha`
 
 ## 9. Design document, README and submission
