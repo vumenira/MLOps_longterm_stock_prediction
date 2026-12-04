@@ -52,9 +52,9 @@
 
 ## 9. Design document, README and submission
 
-- [ ] 9.1 Update design.md: 5.1 (the LLM's job, the corpus with size, source and public status), 5.3 (retrieval and the LLM), 5.4 (evaluation set, metrics, judge, sweep), 6.1 (the retrieval pipeline and evaluation loop diagrams with our names), 6.2 (vector store and inference rows as built), 6.3 and 6.7 (measured latency, tokens and cost; the inference-choice paragraph), 7.1 (Vector Search, pgvector/Qdrant, vLLM, FMAPI embeddings rejected), 7.2 (the results table), 7.5 changelog; verify every number matches an MLflow run
+- [x] 9.1 Update design.md: 5.1 (the LLM's job, the corpus with size, source and public status), 5.3 (retrieval and the LLM), 5.4 (evaluation set, metrics, judge, sweep), 6.1 (the retrieval pipeline and evaluation loop diagrams with our names), 6.2 (vector store and inference rows as built), 6.3 and 6.7 (measured latency, tokens and cost; the inference-choice paragraph), 7.1 (Vector Search, pgvector/Qdrant, vLLM, FMAPI embeddings rejected), 7.2 (the results table), 7.5 changelog; verify every number matches an MLflow run
 - [ ] 9.2 Update the README: a Lab 3 section (how to run `make index`, `make eval`, `make explain`; the document and chunk counts; the results table; MLflow screenshots in `docs/img/`) and the three Lab 3 scorecard rows; verify on a clean clone that the commands in the README are the ones that ran
-- [ ] 9.3 Write `labs/lab-3-defense-answers.md` with the answers to Appendix 2 and "Show:" pointers to code and the Databricks UI (local file; `labs/` is git-ignored); verify every starred question is answered
+- [x] 9.3 Write `labs/lab-3-defense-answers.md` with the answers to Appendix 2 and "Show:" pointers to code and the Databricks UI (local file; `labs/` is git-ignored); verify every starred question is answered
 - [ ] 9.4 Open a pull request; verify CI is green; merge, tag the merge commit `lab-3` and push the tag; verify the tag is visible on GitHub
 
 ## Workflow follow-up

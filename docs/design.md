@@ -66,6 +66,12 @@ The optimization metric is pinball loss (the one to minimize); coverage, latency
 
 **Framing:** probabilistic forecasting by quantile regression. For each stock and as-of date *t*, predict the quantiles q ∈ {0.10, 0.25, 0.50, 0.75, 0.90} of the excess return over the next 126 trading days, where excess return = stock total return − total return of SPY (the S&P 500 ETF) over the same window. Both sides come from Yahoo's dividend- and split-adjusted close, so a dividend counts the same on both sides. Versions 1–8 used the price index `^GSPC`, which has no dividends; see 7.1 and 7.2. P(outperform) is derived by interpolating the predicted quantiles at 0.
 
+**LLM component (Lab 3): an auxiliary job over a corpus.** The forecast says how wide and skewed the next 6 months may be; it does not say why. An analyst who sees a wide interval for a company wants to know what the company itself says about its risks. The LLM component does two jobs over the company's own filings:
+1. **Filing Q&A.** Question + ticker → the top-k passages of that company's 10-K → an answer that cites the passage ids it was given, or "The filing excerpts do not cover this."
+2. **Forecast explanation.** A forecast (as-of date, five quantiles, model version) + the company's risk passages → a short note that repeats the numbers and relates them to the risks the company describes. It is demonstrated and logged, not measured.
+
+The corpus is the Risk Factors (Item 1A) and MD&A (Item 7) sections of the latest 10-K of the 12 Lab 2 companies: **24 documents, 292 thousand words, 1,249 chunks**, from SEC EDGAR (`www.sec.gov/Archives`). The filings are public, so nothing is private; one filing's extracted text (Apple, FY2026) is committed as a test fixture. The answer metric is an LLM judge's 1–5 score against reference answers on a committed evaluation set (5.4), normalized to 0–1. It cannot be compared with the pinball loss of the forecasting model, because the job is different.
+
 **Rejected framing:** binary classification (outperform / underperform). It discards the size of the move and gives no uncertainty, so the analyst cannot tell a confident +1% from a wild +1% expectation; its single probability also cannot be checked for calibration of the spread. Another rejected framing, absolute price forecasting, is dominated by market-wide moves and is non-stationary.
 
 ### 5.2 Data
@@ -96,7 +102,7 @@ The optimization metric is pinball loss (the one to minimize); coverage, latency
   - *Time axis:* yes, daily timestamps for prices, and filing dates for fundamentals.
   - *Enough history to hold out a period:* prices from 2000, fundamentals from about 2009; the holdout is the most recent period with matured labels (see 5.4).
   - *Labels with a known arrival delay:* 6 months, stated above; it drives the monitoring design.
-  - *Text surface or documented corpus:* the 10-K and 10-Q filings of the same companies on EDGAR (risk factors and MD&A sections) are the corpus for Lab 3.
+  - *Text surface or documented corpus:* the 10-K filings of the same companies on EDGAR (risk factors and MD&A sections) are the corpus for Lab 3 (5.1). 10-Qs were left out: they mostly repeat the 10-K risk factors.
 
 ### 5.3 Techniques
 
@@ -123,6 +129,14 @@ The optimization metric is pinball loss (the one to minimize); coverage, latency
 
 Price / book from Lab 1 was dropped: the tags pulled do not include shares outstanding, so book value per share cannot be computed. **Assumption:** it can return in `v2`.
 
+**Retrieval and the LLM (Lab 3).** Every setting is in one file, [rag.yml](../src/mlops_longterm_stock_prediction/configs/rag.yml); the prompts are files in [prompts/](../src/mlops_longterm_stock_prediction/prompts/).
+- **Sections.** HTML → text with BeautifulSoup. Line breaks are added only after block elements, so a cross-reference ("see Item 1A") stays inside its sentence. A section is the longest span from its heading to the next item heading. The table of contents and running page headers give short spans, so they are never taken. JPM and CVX print their MD&A in an annual-report part and only refer to it under Item 7, so they have their own heading patterns in the configuration. A quality gate fails the build if a company lacks a section or a section is under 1,000 words.
+- **Chunks.** 300 words with 50 words of overlap. A chunk ends at the last sentence end in the second half of its window. Each chunk keeps its character offsets in the document, so relevance is decided by overlap with the evidence span, independent of the chunk settings. The median chunk is 288 words.
+- **Embeddings.** `sentence-transformers/all-MiniLM-L6-v2` on CPU, 384 dimensions, L2-normalized, so cosine similarity is a dot product.
+- **Index.** No vector database: the vectors are a column of the Delta table `gold.filing_chunks`, and a Parquet snapshot of it sits in the Volume `gold.rag`. Search is an exact dot product in numpy over the chunks of the asked ticker (65–312 chunks per company), which takes well under a millisecond. The table records `index_sha`, a hash of the `index` section of the configuration; retrieval refuses to run when it differs from the configuration in use.
+- **LLM.** Databricks Foundation Model APIs through the `openai` client. Answers come from `databricks-meta-llama-3-3-70b-instruct`. The judge and the question generator use `databricks-qwen3-next-80b-a3b-instruct`, a different model family, which reduces self-preference. Temperature 0 and at most 512 output tokens. Neither model reasons before answering, so the reported completion tokens are the visible ones.
+- **Baseline.** The same questions, answered without retrieval from a separate prompt (`answer_no_retrieval.md`).
+
 **Training-serving skew (named):** the EDGAR "company facts" API returns values that include later restatements. Training on those would use numbers the market did not have at the time. The pipeline therefore keeps the value as first filed, with its filing date, and the as-of join (`pandas.merge_asof`) uses only filings with a filing date *strictly before* the as-of date. A 10-K is often filed after the market close, so the market can act on it only the next day. Without this join, `revenue_growth_yoy` on 2024-11-01 would already show the AAPL 10-K filed that evening. Price-based features are computed the same way offline and online, from the same code.
 
 ### 5.4 Experimentation and validation
@@ -138,6 +152,12 @@ Price / book from Lab 1 was dropped: the tags pulled do not include shares outst
 - **Reproducibility:** LightGBM runs with `deterministic: true` and one thread. `make reproduce VERSION=n` retrains a version on its logged Delta versions and config, and it must match the logged test pinball loss within a relative 0.1%. The tolerance covers float differences between library builds. It does not cover a changed source table, which is pinned by `VERSION AS OF`.
 - **Offline metric:** mean pinball loss over the five quantiles, plus per-quantile coverage and the mean interval width. Reported per calendar year to expose regime dependence.
 - **Comparing a new model with the current one:** both are evaluated on the same fixed holdout and on the matured live predictions; the new one must have lower pinball loss **and** coverage within ±5 points of nominal. Results are logged in MLflow. The `train` job puts the alias `challenger` on the version with the lowest validation pinball loss; `champion` is moved by hand (5.5). **Assumption:** a second criterion, no worse than the champion in the most recent year, to catch a model that only wins on old data.
+
+- **LLM evaluation (Lab 3).**
+  - **Evaluation set:** [filing_qa.jsonl](../eval/filing_qa.jsonl), 36 questions, 3 per company, spread over both sections. Each has a document id, an evidence passage copied from the document and a reference answer. The candidates were generated by Qwen3-Next 80B from randomly sampled passages (seed 42, prompt `generate_questions.md`; raw output in `eval/candidates/`). 36 of 94 were kept and rewritten so that no question names the company, its products or its ticker, or shares five consecutive words with its evidence. A CI test enforces these rules, and `python -m mlops_longterm_stock_prediction.rag.evalset` checks that every evidence passage is found in the current corpus.
+  - **Retrieval metrics:** a chunk is relevant if its character span overlaps the evidence span. Hit rate at k is the share of questions with a relevant chunk in the top k. MRR at k is the mean of 1/rank of the first relevant chunk, or 0 when there is none in the top k.
+  - **Answer metric:** the judge (`judge.md`) scores each answer 1–5 against the reference answer and flags citations of chunk ids that were not given. The mean is reported, and normalized to 0–1 as `answer_score`. The judge was checked against 12 answers scored by hand with the same rubric (7.2).
+  - **Sweep:** top-k over 1, 3, 5 and 10, because it needs no index rebuild. Retrieval-only runs cost no LLM calls; full runs with answers use k = 3, 5 and 10. Every run is logged to the MLflow experiment `filing_qa` with the answer and judge models, temperature, max tokens, top-k, the index settings and `index_sha`, the Delta version of `gold.filing_chunks`, the hash of every prompt file used (and the file as an artifact), the evaluation-set hash, the git commit and the per-question results.
 
 ### 5.5 Human in the loop
 
@@ -247,6 +267,52 @@ Marks on the diagram:
 - **Assumption (decided in Lab 4):** Free Edition has no online tables, so the serving path gets features one of three ways: the request carries them, the endpoint loads a daily snapshot of the latest features, or it queries Lakebase (managed PostgreSQL, one project on Free Edition).
 - The dashed line is the secondary Minikube copy: it uses the same registry alias but is not on the critical path.
 
+#### Retrieval pipeline (Lab 3)
+
+```mermaid
+flowchart LR
+    CFG(("rag.yml<br/>chunk 300 / overlap 50<br/>MiniLM-L6-v2, top-k 5<br/>models, prices"))
+    subgraph ING["make index: Databricks job build_index (serverless CPU)"]
+        direction LR
+        C["Corpus<br/>latest 10-K of 12 companies,<br/>Items 1A and 7 (24 docs)<br/>raw HTML in bronze.raw/filings_text"]
+        G(("QUALITY GATE<br/>both sections,<br/>>= 1,000 words"))
+        CH["Chunk<br/>300 words, 50 overlap,<br/>sentence ends, offsets"]
+        E["Embed<br/>all-MiniLM-L6-v2, CPU"]
+        I["Index<br/>silver.filing_sections<br/>gold.filing_chunks (index_sha)<br/>snapshot in Volume gold.rag"]
+        C --> G --> CH --> E --> I
+    end
+    subgraph QRY["Query path (laptop, make ask / make eval)"]
+        direction LR
+        Q["Question + ticker<br/>analyst or evaluation set"]
+        R["Retrieve top-k<br/>dot product, ticker filter,<br/>index_sha check"]
+        L["LLM: FMAPI Llama 3.3 70B<br/>prompt answer_rag.md (hashed)"]
+        A["Answer + chunk ids<br/>tokens, latency, cost<br/>in MLflow filing_qa"]
+        Q --> R --> L --> A
+    end
+    CFG -.-> CH
+    CFG -.-> E
+    CFG -.-> R
+    I -- "nearest chunks (snapshot via Files API)" --> R
+```
+
+Corpus in, answer out, every setting in one file. The index is rebuilt only by `make index`; the query path reads its snapshot and refuses to run if `index_sha` differs from the configuration.
+
+#### Evaluation loop (Lab 3)
+
+```mermaid
+flowchart LR
+    ES["Evaluation set<br/>36 questions, evidence span,<br/>reference answer"]
+    RUN["make eval MODE=retrieval / rag<br/>same rag.yml as the query path"]
+    M["Metrics<br/>hit rate@k, MRR@k, answer_score<br/>judge: Qwen3-Next 80B, judge.md (hashed)"]
+    MLF["MLflow run in filing_qa<br/>params, prompt hashes, eval_set_sha,<br/>index_sha, corpus version, git_commit"]
+    CH["Change one parameter<br/>top-k: 1, 3, 5, 10"]
+    ES --> RUN --> M --> MLF
+    MLF -- "compare with the previous run" --> CH
+    CH -- "run again" --> RUN
+```
+
+One parameter, four values, one table (7.2).
+
 #### Deployment
 
 ```mermaid
@@ -260,7 +326,7 @@ flowchart TB
         JOBS["Lakeflow Jobs<br/>ingest, features, train, score, monitor"]
         MLF["Managed MLflow<br/>+ Unity Catalog registry"]
         SRV["Model Serving endpoint (CPU)"]
-        VS["Vector Search + Foundation Model APIs<br/>(Lab 3)"]
+        VS["Foundation Model APIs (Lab 3)<br/>build_index job, filing chunk tables"]
     end
     subgraph LAP["Laptop: Minikube, secondary copy for learning (Lab 4)"]
         direction LR
@@ -287,7 +353,7 @@ The column "This project" lists what actually runs. The course reference stack a
 | Online serving | Databricks Model Serving endpoint (CPU). Secondary copy for learning: FastAPI in Docker on Minikube 1.33.1, model loaded from the UC registry | FastAPI on Minikube, with MLflow in the cluster | Amazon EKS | GKE | AKS |
 | Model and data monitoring (Lab 4) | Evidently in a scheduled Databricks job, AI/BI dashboard, SQL alert by email | Evidently in a K8s CronJob | SageMaker Model Monitor | Vertex AI Model Monitoring | Azure ML model monitoring |
 | Service metrics (Lab 4) | Serving endpoint metrics in Databricks. Prometheus + Grafana for the Minikube copy | Prometheus + Grafana | Amazon CloudWatch | Cloud Monitoring | Azure Monitor |
-| Vector store (Lab 3) | Databricks Vector Search (1 endpoint on Free Edition) | pgvector 0.8.7 | OpenSearch Serverless | Vertex AI Vector Search | Azure AI Search |
+| Vector store (Lab 3) | Delta table `gold.filing_chunks` with an embedding column, plus a Parquet snapshot in the Volume `gold.rag`; exact cosine search in numpy. No Vector Search endpoint (7.1) | pgvector 0.8.7 | OpenSearch Serverless | Vertex AI Vector Search | Azure AI Search |
 | LLM inference (Lab 3) | Databricks Foundation Model APIs (pay-per-token, OpenAI-compatible, no local GPU needed): answers by `databricks-meta-llama-3-3-70b-instruct`, judge and question generation by `databricks-qwen3-next-80b-a3b-instruct` | vLLM 0.30.0 or an API | Amazon Bedrock | Vertex AI generative AI | Azure OpenAI |
 
 Spark and Kafka are **not needed**. The data is daily and small (500 tickers × ~6,500 days ≈ 3 million price rows), so pandas on serverless compute is enough. The Delta tables are read with Spark only to load them into pandas.
@@ -317,6 +383,9 @@ Mitigation: everything is code in git, so `databricks bundle deploy` rebuilds th
 - **Online budget (Databricks Model Serving endpoint):** p95 < 500 ms per request, of which: feature lookup ≤ 50 ms (source decided in Lab 4, see 6.1), five quantile model predictions ≤ 20 ms, SHAP top-3 ≤ 200 ms (**Assumption**, to be measured in Lab 4; SHAP is the most expensive step), serialization and overhead the rest. Throughput: about 1 request/s (single consumer).
 - **Batch budget:** scoring of 500 tickers in < 10 minutes, once per trading day.
 - **Batch versus online:** **batch is the primary mode.** The horizon is 6 months, features change daily, and the consumer builds a watch-list rather than making split-second decisions, so a full-universe daily score written to `gold.predictions` is enough and cheaper. The online endpoint exists for ad-hoc lookups of one ticker, including its explanation, and as the target of the Lab 4 serving work.
+
+- **LLM component (Lab 3), measured.** Over the 36 questions of the `rag_k5` run, an answer takes p50 2.1 s and p95 4.0 s, with 2,065 tokens in and 106 tokens out per request. The judge takes p50 1.1 s and p95 1.8 s. The first call of a run (a new prompt, no cached prefix) took 1.7–3.8 s. Retrieval itself (embedding the question on the laptop CPU and the dot product) takes about 6 ms (p50 over 20 queries). At k = 10, the prompt doubles (about 4,000 tokens) and p95 rose to 14.8 s, while p50 stayed at 2.1 s. Four of the 36 calls took 13.6–21.3 s. A 4,000-token prefill does not take that long, so the most likely cause is load on the shared pay-per-token endpoint; the cause was not measured. **Budget (assumption):** an analyst's question is interactive but not real-time, so p95 < 10 s is acceptable; k = 5 meets it and k = 10 did not in this run. The forecast explanation is one call of about 2,000 tokens in, about 2–4 s.
+- **Inference choice: an API (Databricks Foundation Model APIs), not self-hosted vLLM.** On this Mac, vLLM means a CPU image built locally, about 7 GB of memory, and a 0.5–1.5B model whose answers are far weaker than a 70B model's. On a GPU, it means a Colab or rented machine that a reviewer cannot rely on. With the API: no GPU and no memory on the laptop, and a 70B model at about 2 s p50. The costs accepted: the corpus leaves the laptop (acceptable, because SEC filings are public), the latency includes the network and a shared endpoint, and the provider can change the model behind a name. Every run therefore logs the model id from the response (for example `meta-llama-3.3-70b-instruct-121024`). On a paid workspace, the price is per token (6.7). Lab 4 changes only the base URL and the credential source in the configuration.
 
 ### 6.4 Security
 
@@ -351,6 +420,12 @@ Because labels arrive after 6 months, coverage cannot be checked for new predict
 **Actual cost: 0 USD per month.** Everything runs on Databricks Free Edition, which is free for non-commercial use. The price is its limits (6.2), not money. The Minikube copy runs on the laptop.
 
 **Paid estimate:** what the same system would cost on a paid Databricks workspace. **Assumption:** this is not measured yet. Lab 4 fills it in as follows: (DBUs consumed per job run and per hour of the serving endpoint, read from the job run details) × (the list price per DBU for serverless jobs and model serving) × (runs per month). The data costs nothing, because Yahoo and EDGAR are free.
+
+**LLM component (Lab 3), measured from the runs.** The actual cost is 0 USD: pay-per-token Foundation Model APIs are free on Free Edition. The list-price equivalent uses the pay-per-token DBU rates × 0.07 USD/DBU (AWS us-east-1, checked 2026-12-04). That is 0.50 / 1.50 USD per million input / output tokens for Llama 3.3 70B and 0.15 / 1.20 USD for Qwen3-Next 80B.
+- One answer with k = 5: 2,065 tokens in and 106 out, about **0.0012 USD**. With its judge call, it costs 0.0016 USD.
+- One run of the 36 questions: 0.013 USD without retrieval, 0.041 / 0.059 / 0.106 USD with k = 3 / 5 / 10. The input tokens grow with k; the output does not.
+- The whole Lab 3 evaluation, about 300 calls: about 0.22 USD at list price.
+- Index build: one serverless job run of 2.5–4 minutes per rebuild, including installing PyTorch and downloading the 90 MB embedding model. The evaluation runs on the laptop and uses no Databricks compute.
 
 For comparison, Lab 1 estimated about 500 USD per month for the self-hosted stack on AWS (MWAA alone about 300 USD). Most of that came from always-on services. Serverless compute is billed only while a job runs, and our jobs are short and run once a day, so the paid estimate is expected to be much lower.
 
@@ -397,6 +472,10 @@ For comparison, Lab 1 estimated about 500 USD per month for the self-hosted stac
 | **Benchmark `^GSPC`** (S&P 500 price index; used for versions 1–8) | The headline index; same source | No dividends, while the stocks' adjusted close includes them, so every label was about 0.9 points too high per 6 months (7.2) | Replaced by SPY, adjusted by Yahoo the same way as the stocks |
 | **Benchmark `^SP500TR`** (S&P 500 total-return index) | The official total-return series | Reinvestment computed by S&P with its own method; Yahoo's series is less used and needs a gap check | Kept as the fallback if SPY data breaks; SPY costs only its 0.09% yearly expense ratio |
 | **Equal-weighted universe average as benchmark** | Removes the mega-cap effect behind the missed q10 coverage | Answers a different question ("better than the average stock", not "better than the index") | The user's alternative is buying the index, so the index is the benchmark |
+| **Databricks Vector Search** (planned in Lab 1) | Managed index, sync from a Delta table, approximate search at scale | Free Edition allows one endpoint, which keeps running and counts against the daily compute quota shared with Labs 4–5; a sync to manage | 1,249 chunks and a ticker filter need no approximate index: exact search is under a millisecond in numpy |
+| **pgvector or Qdrant** (course reference) | Standard tools, SQL (pgvector) or a dedicated API (Qdrant) | A separate service to run and back up, outside the Databricks stack (6.1) | The Delta table is already versioned and in Unity Catalog; its version is logged on every run |
+| **Self-hosted vLLM** (course reference) | Full control, no data leaves, no per-token price | On the Mac: a locally built CPU image, about 7 GB of memory and a 0.5–1.5B model; on a GPU: a machine a reviewer cannot rely on | The API gives a 70B model at about 2 s p50 with no hardware; the corpus is public (6.3) |
+| **FMAPI embedding endpoint** (`databricks-gte-large-en`, `databricks-bge-large-en`) | No model download | Every query depends on the API and its quota; harder to compare embedding models offline | MiniLM runs on CPU in the job and on the laptop, 90 MB |
 | **Paid Databricks workspace** | No Free Edition limits (GPU, quotas, open internet, online tables) | Cost | Free Edition covers everything the labs need; revisit if a limit blocks a lab |
 
 ### 7.2 Experiment results
@@ -480,6 +559,29 @@ Versions 9 and 10 were trained by commit `154df70` on `stocks.dev_bhnyshchenko_g
 
 Reproduction: `make reproduce VERSION=9` gave original 0.057834, reproduced 0.057834, relative difference 0.
 
+#### Filing Q&A (Lab 3, 2026-12-04)
+
+MLflow experiment `filing_qa`. All runs use the same evaluation set (36 questions, `eval_set_sha` `aac3df378cec`), the same index (`index_sha` `2fb4ab0d4038`, `gold.filing_chunks@v2`) and commit `1c6ab43`. Answers come from Llama 3.3 70B (`meta-llama-3.3-70b-instruct-121024`) and the judge is Qwen3-Next 80B (`qwen3-next-instruct-091725`). `answer_score` is (mean judge score − 1) / 4.
+
+| Run | top-k | Hit rate | MRR | Judge mean (1–5) | answer_score | Tokens in / out (answers) | Answer p50 / p95 (s) | List price (USD, answers + judge) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `baseline_no_retrieval` | – | – | – | 3.28 | 0.569 | 3,898 / 3,998 | 1.98 / 2.88 | 0.013 |
+| `retrieval_only_k1` | 1 | 0.444 | 0.444 | – | – | – | – | 0 |
+| `retrieval_only_k3` / `rag_k3` | 3 | 0.833 | 0.611 | 4.53 | 0.882 | 46,492 / 3,904 | 2.66 / 3.92 | 0.041 |
+| `retrieval_only_k5` / `rag_k5` | 5 | 0.861 | 0.618 | 4.75 | 0.938 | 74,325 / 3,809 | 2.14 / 4.00 | 0.059 |
+| `retrieval_only_k10` / `rag_k10` | 10 | 0.917 | 0.627 | 4.78 | 0.944 | 144,674 / 3,777 | 2.08 / 14.76 | 0.106 |
+
+- **Retrieval adds 0.37 to `answer_score`** (0.569 without retrieval, 0.938 at k = 5). The baseline is not zero: some questions (risk factors that most companies share) can be answered from general knowledge.
+- **Hit rate grows with k, MRR barely moves** after k = 3. When the relevant chunk is found, it is usually at rank 1–3. At k = 1, 44% of questions get it at rank 1. The questions do not saturate: hit rate at 5 is 0.86, not 1.0.
+- **k = 5 is the chosen value** (the default in `rag.yml`). k = 10 adds 0.006 to `answer_score` for twice the input tokens and cost, and it had a p95 of 14.8 s.
+- **Where it fails.** At k = 5, five questions have no relevant chunk in the top five:
+  - Three answers are "The filing excerpts do not cover this," as instructed, so the model does not answer from memory. Every refusal in the three `rag` runs is a retrieval miss.
+  - JNJ-2 was answered correctly from a different passage of the same 10-K on the same topic. Relevance by evidence span counts one passage only, so hit rate slightly understates retrieval.
+  - MSFT-3 was answered wrongly (the opposite of the reference), and the judge still gave it 4.
+
+  No answer cited a chunk it was not given (`hallucinated_source_rate` 0 for all three `rag` runs).
+- **Judge check** (`rag_k5`, 12 answers, one per company, scored by hand with the judge's rubric; `eval/hand_scores.jsonl`): exact agreement 0.83, within ±1 0.92. The two disagreements are both refusals. The rubric scores "says the information is not available" as 1, but the judge gave 5 and 2. Together with MSFT-3 above, this shows the judge is lenient when retrieval misses, so `answer_score` is an upper bound. The next change is a judge rule that a refusal scores 1 whenever the reference has an answer. The hand scores were made by the assistant with the rubric and are to be confirmed by the author.
+
 ### 7.3 Monitoring results
 
 Placeholder; Lab 4 fills this in (dashboard screenshots, an injected drift and the alert received).
@@ -487,7 +589,7 @@ Placeholder; Lab 4 fills this in (dashboard screenshots, an injected drift and t
 ### 7.4 Milestones
 
 - **Lab 2:** a Databricks Asset Bundle with a Lakeflow Job (extract, validate, transform, load, build_features, quality_check) writing versioned bronze, silver and gold Delta tables; the rerun of a batch does not duplicate rows; a quality gate that fails on a broken batch; the baseline and LightGBM quantile models tracked in MLflow; a model registered in Unity Catalog with the alias `champion` and lineage tags (data version and commit); one command reproduces a registered run.
-- **Lab 3:** an LLM component that retrieves from the 10-K / 10-Q corpus (Databricks Vector Search, Foundation Model APIs), with an evaluation set, versioned prompts and cost / latency recorded, to answer questions about the forecasted company.
+- **Lab 3:** an LLM component that retrieves from the 10-K corpus (vectors in a Delta table, Foundation Model APIs), with an evaluation set, versioned prompts and cost / latency recorded, to answer questions about the forecasted company and explain a forecast.
 - **Lab 4:** a Databricks Model Serving endpoint loaded by alias, scheduled Evidently reports with a dashboard and an email alert, and an injected drift reaching the on-call engineer. In addition, a secondary copy of the model service in Docker on Minikube with health probes and Prometheus/Grafana, and one command to bring everything up.
 - **Lab 5:** an agent that calls the forecast service and the filing retriever as tools, with persisted traces and a ten-task evaluation run twice.
 
@@ -503,3 +605,4 @@ Placeholder; Lab 4 fills this in (dashboard screenshots, an injected drift and t
 | 2026-12-02 | after Lab 2 | CI now runs lint, a format check and a pytest suite on every push and pull request (workflow `ci`, replacing `lint`), and `main` requires it to pass. Reason: the Lab 2 review noted that CI only ran `ruff check`, so a change could break the labels, the quality gate or the point-in-time join and still be green. The tests use synthetic data, so they need no workspace and no market data. |
 | 2026-12-03 | after Lab 2 | Delisted universe members (5.2, 6.9): column `delisted_on`; prices and the quality gate cover only listed members, features keep the history. Reason: AES was taken private on 2026-12-02, Yahoo removed its prices, and the backfill failed with `missing tickers ['AES']`. |
 | 2026-12-03 | after Lab 2 | Benchmark changed from `^GSPC` to SPY (5.1, 5.2, 5.3 features, 7.1, 7.2): the labels and `rel_ret_*` now subtract a total return from a total return. Reason: the Lab 2 review found that `^GSPC` has no dividends, so the target was biased; the bias was measured at +0.93 points per 6 months. New `feature_version` `v2`; versions 9–10 retrained; `champion` moved to v9. |
+| 2026-12-04 | Lab 3 | LLM component: filing Q&A and forecast explanation over the latest 10-K of the 12 Lab 2 companies (5.1, 5.2). Retrieval, LLM and evaluation (5.3, 5.4), the retrieval and evaluation diagrams (6.1), measured latency, tokens and cost and the API-versus-vLLM choice (6.3, 6.7), rejected alternatives (7.1), results (7.2). Vector Search was replaced by vectors in a Delta table, because the corpus is small and the endpoint would use the shared quota. 10-Qs were dropped from the corpus. |
