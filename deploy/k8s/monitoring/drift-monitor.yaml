@@ -9,6 +9,7 @@ data:
   MONITORING_DIR: /monitoring
   PUSHGATEWAY: pushgateway:9091
   EXPERIMENT: drift_monitoring
+  GIT_PYTHON_REFRESH: quiet
 ---
 apiVersion: batch/v1
 kind: CronJob
