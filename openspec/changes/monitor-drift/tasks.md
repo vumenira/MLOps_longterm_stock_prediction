@@ -43,8 +43,8 @@
   - `Ret12mDrift` fires;
   - the Telegram message arrives (screenshot);
   - the Grafana dashboard shows both windows for the drift score and the request rate (screenshot into `docs/img/`).
-- [ ] 6.3 Prove the freshness alerts. Suspend the CronJob for 30 minutes, then make the request log unwritable while replaying. Verify that `DriftJobStale` and `DriftWindowEmpty` (or `RequestLogWriteErrors`) fire, keep the messages, and restore both.
-- [ ] 6.4 Record `kubectl get pods,svc` with both services, MLflow and every monitoring component ready, and `kubectl top pods`. Verify that it is kept for the README and 7.3.
+- [x] 6.3 Prove the freshness alerts. Suspend the CronJob for 30 minutes, then make the request log unwritable while replaying. Verify that `DriftJobStale` and `DriftWindowEmpty` (or `RequestLogWriteErrors`) fire, keep the messages, and restore both.
+- [x] 6.4 Record `kubectl get pods,svc` with both services, MLflow and every monitoring component ready, and `kubectl top pods`. Verify that it is kept for the README and 7.3.
 
 ## 7. Documentation
 

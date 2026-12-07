@@ -735,7 +735,22 @@ The Lab 3 review found the single judge score too coarse, so the answers of the 
 
 ### 7.3 Monitoring results
 
-Drift monitoring is still a placeholder; the change `monitor-drift` fills it in (dashboard screenshots, an injected drift and the alert received).
+#### Drift monitoring (Lab 4, 2026-12-07)
+
+Run on Minikube with the champion v9 (momentum baseline), reference = 5,000 training rows of `gold.features@v10`, threshold 0.12 on 2,000-row windows (6.6). Times are UTC; every window is a run of the MLflow experiment `drift_monitoring` with its HTML report.
+
+| Window | Rows | Injected shift | `ret_12m` score | Drifted share | Prediction drift (median / 10–90 width) | Coverage q10 / q25 / q50 / q75 / q90 (matured labels) | Alert |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| clean, 13:30–13:40 | 2,004 | none | 0.105 | 9 of 13 | 0.162 / 0.173 | 19.5% / 35.4% / 57.2% / 74.4% / 88.8% (2,000 rows) | `CoverageOff` (q10, q25, q50) |
+| shifted, 13:50–14:00 | 2,000 | `ret_12m` × 1.5 in 600 of 2,000 rows (30%, seed 42) | **0.201** | 9 of 13 | 0.219 / 0.216 | same rows, same labels | **`Ret12mDrift`** firing from 13:51:12, value 0.201 |
+
+- **The injected shift** crossed the threshold only in the shifted window; both batches were the same 2,000 held-out rows of 2023–2026, so the score moved by the shift alone (0.105 → 0.201). The shifted rows are recorded in `.cache/monitoring/replay_shifted_20261207T135053.parquet`.
+- **Real drift found on the way:** 9 of 13 features drift against 2010–2021 in clean windows too (dollar volume most, 0.75), and on matured 2023–2026 labels the champion's q10 is breached by 19.5% of rows instead of 10%, the regime change of 7.2. `CoverageOff` fired on it, a true alarm.
+- **Alert delivery:** `Ret12mDrift` was active in Prometheus and Alertmanager from 13:51:12, seconds after the manual run of 13:51 pushed its window. TELEGRAM_RECEIPT_PLACEHOLDER
+- **Freshness, the data and not the job status.** With the request log pointed at a directory the job does not read (`REQUEST_LOG_DIR=/tmp/requests`, the job green every 10 minutes), the service kept serving replayed rows: `DriftWindowEmpty` went pending at 14:40:20 and fired at 14:50:20 (605 rows served in 30 minutes, every window empty). With an unwritable log path (`/proc/requests`), the first failed write was at 14:52:55 and `RequestLogWriteErrors` fired at 14:53:06; the forecasts were still returned (HTTP 200). With the CronJob suspended at 14:53 (last completed run 14:50:06), `DriftJobStale` went pending at 15:20:20 and fired at 15:25:20, 35 minutes after the last run (rule `for: 5m` at the time; now `for: 1m`). Every change was then restored and the job resumed.
+- **Memory** (`kubectl top`, 13:54, everything running): Grafana 229 Mi, Prometheus 133 Mi, Alertmanager 42 Mi, Pushgateway 35 Mi; the services as before (`llm-service` 609 Mi, `mlflow` 408 Mi, `ml-service` 180 Mi). The node used 3.4 Gi. The drift job peaked at 460 Mi (cgroup `memory.peak`, 2,000-row window, Evidently) for about 15 s; its limit is 768 Mi. Grafana's limit was raised from 256 Mi to 384 Mi because of the 229 Mi at rest. The monitoring stack adds about 0.45 Gi at rest and 0.9 Gi while a job runs, close to the 0.8 GB planned.
+
+![Grafana: the clean and the shifted window](img/drift_dashboard.png)
 
 #### Serving benchmarks (Lab 4, 2026-12-07)
 
