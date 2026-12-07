@@ -55,20 +55,20 @@
   - log a `<name>_rejudge` run with `source_run_id`, the source answer metrics under `source.`, and only the judge calls in tokens and cost.
 
   Add tests, with MLflow and the client stubbed, that a mismatched `index_sha` stops with both hashes in the message and that the rebuilt context equals `format_context` of the same chunks. Verify that `make test` passes.
-- [ ] 6.2 Run `make eval MODE=rejudge RUN_ID=b7ddea96d752442eac950606abe5c624` (`rag_k5`, 36 judge calls, about 0.4 DBU). Verify that the run appears in **Experiments → `filing_qa`** with `source_run_id`, the new `prompt_sha.judge`, per-dimension means and the code metrics, and record its id here.
+- [x] 6.2 Run `make eval MODE=rejudge RUN_ID=b7ddea96d752442eac950606abe5c624` (`rag_k5`, 36 judge calls, about 0.4 DBU). Verify that the run appears in **Experiments → `filing_qa`** with `source_run_id`, the new `prompt_sha.judge`, per-dimension means and the code metrics, and record its id here. Run `rag_k5_rejudge`: `1a7dfb01586049a692114a0df2bd6689`.
 - [ ] 6.3 Optional, the same day if quota allows: re-judge `baseline_no_retrieval`, 36 calls. Verify that its `unsupported_claim` and `uses_context` are not applicable, not counted as failures.
 - [ ] 6.4 Optional, on another day: re-judge `rag_k3` and `rag_k10`, 72 calls. Verify that the three re-judged runs give one table of dimensions by k.
 
 ## 7. Per-dimension hand check
 
-- [ ] 7.1 Add a command that writes a review sheet for the 12 Lab 3 hand-check answers plus MSFT-3 from the re-judge run to `.cache/rag/review_sheet.md`. The sheet shows the question, the excerpts, the answer and the reference, with the judge hidden. Verify that the file lists 13 answers and contains no judge values.
+- [x] 7.1 Add a command that writes a review sheet for the 12 Lab 3 hand-check answers plus MSFT-3 from the re-judge run to `.cache/rag/review_sheet.md`. The sheet shows the question, the excerpts, the answer and the reference, with the judge hidden. Verify that the file lists 13 answers and contains no judge values.
 - [ ] 7.2 The owner fills in `eval/hand_scores_dimensions.jsonl`: `id`, the five dimensions, `note`, `run`, `scored_by`. Verify that every row has all fields and its id is in the re-judge run.
 - [ ] 7.3 Extend `MODE=agreement` to the new format (design Decision 6): exact and within-one agreement for each 1–5 dimension, match rate for each flag, and `judge_agreement_n`. The old format keeps working. Add tests for both formats, then run it on the re-judge run. Verify that the metrics appear on that run.
 
 ## 8. Chunk-size sweep
 
 - [x] 8.1 Implement `MODE=chunk-sweep CHUNK_WORDS=200,300,500` (design Decision 7): rebuild the documents from the snapshot, re-chunk and embed locally per size, retrieval for k = 1, 3, 5, 10, and one run per size with its `index_sha`. Add a test that two chunk sizes give distinct `index_sha` and that re-chunking a fixture document at the built size reproduces its chunk offsets. Verify that `make test` passes.
-- [ ] 8.2 Run the sweep. It makes no LLM calls and uses no Databricks compute. Verify three runs with distinct `index_sha`, and that the 300-word run gives hit rate at 5 = 0.861 (the Lab 3 `retrieval_only_k5`).
+- [x] 8.2 Run the sweep. It makes no LLM calls and uses no Databricks compute. Verify three runs with distinct `index_sha`, and that the 300-word run gives hit rate at 5 = 0.861 (the Lab 3 `retrieval_only_k5`).
 
 ## 9. Documentation and results
 

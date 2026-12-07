@@ -13,6 +13,7 @@ from mlops_longterm_stock_prediction.rag.evaluate import (
     documents_from_chunks,
     first_relevant_rank,
     hit_rate_at_k,
+    judge_fields,
     latency_percentiles,
     list_price_usd,
     mrr_at_k,
@@ -388,3 +389,12 @@ def test_rechunking_the_rebuilt_document_reproduces_the_offsets():
     columns = ["chunk_id", "start_char", "end_char", "text"]
     pd.testing.assert_frame_equal(built[columns], again[columns])
     assert rebuilt["ticker"] == "AAPL"
+
+
+def test_flags_are_not_applicable_without_excerpts_whatever_the_judge_says():
+    parsed = parse_judge(FULL)
+    assert judge_fields(parsed, has_excerpts=True) == parsed
+    baseline = judge_fields(parsed, has_excerpts=False)
+    assert baseline["unsupported_claim"] is None
+    assert baseline["uses_context"] is None
+    assert baseline["correctness"] == 4

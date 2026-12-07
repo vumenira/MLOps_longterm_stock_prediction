@@ -186,12 +186,20 @@ def code_checks(
     }
 
 
+# The judge does not reliably return null for the flags without excerpts (the first
+# baseline re-judge flagged 17 of 36), so not applicable is enforced here.
+def judge_fields(parsed: dict, has_excerpts: bool) -> dict:
+    if has_excerpts:
+        return parsed
+    return parsed | dict.fromkeys(FLAGS)
+
+
 def score_answer(
     client, record: dict, answer: str, chunk_ids, hits, span, llm: dict
 ) -> tuple[dict, LLMResponse]:
     context = "" if hits is None else format_context(hits)
     verdict = judge(client, record, answer, context, llm)
-    parsed = parse_judge(verdict.text)
+    parsed = judge_fields(parse_judge(verdict.text), has_excerpts=hits is not None)
     row = {
         "id": record["id"],
         "answer": answer,
