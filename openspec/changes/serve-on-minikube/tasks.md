@@ -85,7 +85,7 @@
 
 ## 8. Integration
 
-- [ ] 8.1 Run `make lint format-check test` and `openspec validate serve-on-minikube --strict`. Open a PR without Claude attribution. Verify that CI is green.
+- [x] 8.1 Run `make lint format-check test` and `openspec validate serve-on-minikube --strict`. Open a PR without Claude attribution. Verify that CI is green.
 
 ## Workflow follow-up
 
