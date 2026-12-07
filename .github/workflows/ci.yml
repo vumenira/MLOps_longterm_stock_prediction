@@ -12,3 +12,4 @@ jobs:
       - run: make lint
       - run: make format-check
       - run: make test
+      - run: uv run --group monitoring pytest tests/test_monitoring_drift.py tests/test_monitoring_job.py

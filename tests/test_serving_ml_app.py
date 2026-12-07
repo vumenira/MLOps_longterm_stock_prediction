@@ -1,3 +1,5 @@
+import json
+
 import mlflow
 import pytest
 from fastapi.testclient import TestClient
@@ -84,3 +86,54 @@ def test_not_ready_while_the_alias_does_not_exist(registry, log_tiny_baseline):
     assert ready.status_code == 503
     assert "missing" in ready.json()["reason"]
     assert predict.status_code == 503
+
+
+def test_every_served_row_is_logged_with_one_request_id(
+    registry, log_tiny_baseline, tmp_path
+):
+    version = log_tiny_baseline(NAME, LINEAGE)
+    mlflow.MlflowClient().set_model_version_tag(NAME, version, "uc_version", "9")
+    mlflow.MlflowClient().set_registered_model_alias(NAME, "champion", version)
+    log_dir = tmp_path / "requests"
+
+    app = create_app(NAME, "champion", request_log_dir=str(log_dir))
+    with TestClient(app) as client:
+        assert app.state.readiness.wait(60), app.state.readiness.reason
+        response = client.post("/predict", json={"rows": [row()] * 20})
+        metrics = client.get("/metrics").text
+
+    assert response.status_code == 200
+    (log_file,) = log_dir.glob("*.jsonl")
+    records = [json.loads(line) for line in log_file.read_text().splitlines()]
+    assert len(records) == 20
+    assert len({r["request_id"] for r in records}) == 1
+    first = records[0]
+    assert (first["ticker"], first["as_of"], first["sector"]) == (
+        "JNJ",
+        "2026-04-17",
+        "Health Care",
+    )
+    assert set(FEATURES) | {"q0.1", "q0.5", "q0.9", "time"} <= first.keys()
+    assert (first["model_version"], first["uc_version"]) == (version, "9")
+    assert "request_log_rows_written_total 20.0" in metrics
+    assert "ml_predict_rows_total 20.0" in metrics
+
+
+def test_unwritable_log_still_returns_predictions_and_counts_errors(
+    registry, log_tiny_baseline, tmp_path
+):
+    version = log_tiny_baseline(NAME, LINEAGE)
+    mlflow.MlflowClient().set_registered_model_alias(NAME, "champion", version)
+    blocked = tmp_path / "not-a-directory"
+    blocked.write_text("")
+
+    app = create_app(NAME, "champion", request_log_dir=str(blocked))
+    with TestClient(app) as client:
+        assert app.state.readiness.wait(60), app.state.readiness.reason
+        response = client.post("/predict", json={"rows": [row(), row()]})
+        metrics = client.get("/metrics").text
+
+    assert response.status_code == 200
+    assert len(response.json()["predictions"]) == 2
+    assert "request_log_errors_total 2.0" in metrics
+    assert "request_log_rows_written_total 0.0" in metrics

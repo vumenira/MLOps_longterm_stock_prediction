@@ -64,9 +64,13 @@ def test_replay_rows_carry_the_training_label(panel, make_prices):
     sets = monitoring_sets(features, prices, CONFIG, rows=50)
     replay = sets["replay"]
 
-    assert replay["as_of"].between("2021-04-01", "2022-03-01").all()
+    test = replay[replay["period"] == "test"]
+    validation = replay[replay["period"] == "validation"]
+    assert test["as_of"].between("2021-04-01", "2022-03-01").all()
+    assert validation["as_of"].between("2021-01-01", "2021-03-31").all()
+    assert len(test) and len(validation)
     assert replay["label"].notna().all()
-    row = replay.iloc[0]
+    row = test.iloc[0]
     by_ticker = prices.set_index(["ticker", "date"])["adj_close"]
     dates = prices.loc[prices["ticker"] == row["ticker"], "date"].reset_index(drop=True)
     end = dates[dates.searchsorted(row["as_of"]) + CONFIG["horizon_days"]]

@@ -23,7 +23,9 @@ def monitoring_sets(
     seed: int = SEED,
 ) -> dict[str, pd.DataFrame]:
     """The reference sample, the replay set and the label store, built with the
-    training code's labels and purged split."""
+    training code's labels and purged split. Replay rows come from both held-out
+    periods (column `period`): the test period drifts against the training years,
+    so the threshold calibration may need the validation period as its clean set."""
     features = features[features["feature_version"] == config["feature_version"]]
     features = features.assign(date=naive_dates(features["date"]))
     labels = excess_return_labels(
@@ -36,18 +38,25 @@ def monitoring_sets(
 
     train = splits["train"]
     reference = train.sample(n=min(rows, len(train)), random_state=seed)
-    test = splits["test"].sort_values(["date", "ticker"])
-    as_of = {"date": "as_of"}
+    held_out = (
+        pd.concat(
+            [splits[p].assign(period=p) for p in ("validation", "test")],
+            ignore_index=True,
+        )
+        .rename(columns={"date": "as_of"})
+        .sort_values(["as_of", "ticker"])
+        .reset_index(drop=True)
+    )
     return {
-        "reference": reference.rename(columns=as_of)[["ticker", "as_of", *FEATURES]]
+        "reference": reference.rename(columns={"date": "as_of"})[
+            ["ticker", "as_of", *FEATURES]
+        ]
         .sort_values(["as_of", "ticker"])
         .reset_index(drop=True),
-        "replay": test.rename(columns=as_of)[
-            ["ticker", "as_of", *FEATURES, "label", "label_end"]
-        ].reset_index(drop=True),
-        "labels": test.rename(columns=as_of)[
-            ["ticker", "as_of", "label", "label_end"]
-        ].reset_index(drop=True),
+        "replay": held_out[
+            ["ticker", "as_of", "period", *FEATURES, "label", "label_end"]
+        ],
+        "labels": held_out[["ticker", "as_of", "label", "label_end"]],
     }
 
 
@@ -99,6 +108,11 @@ def read_window(log_dir: Path, start: datetime, end: datetime) -> pd.DataFrame:
         return pd.DataFrame(columns=["time", "request_id", "ticker", "as_of"])
     frame = pd.DataFrame.from_records(records)
     frame["time"] = pd.to_datetime(frame["time"], utc=True)
+    # A feature that is null in every record would otherwise load as object.
+    numeric = [
+        c for c in [*FEATURES, *QUANTILE_COLUMNS] if c in frame and c != "sector"
+    ]
+    frame[numeric] = frame[numeric].apply(pd.to_numeric, errors="coerce")
     return select_window(frame, start, end)
 
 
@@ -122,3 +136,14 @@ def attach_labels(
     joined = keys.merge(store, on=["ticker", "as_of"], how="inner")
     matured = joined["label_end"] < pd.Timestamp(now).tz_localize(None)
     return joined[matured & joined["label"].notna()].reset_index(drop=True)
+
+
+def shift_rows(
+    rows: pd.DataFrame, feature: str, factor: float, fraction: float, seed: int
+) -> tuple[pd.DataFrame, pd.Index]:
+    """Multiplies `feature` by `factor` in a seeded `fraction` of the rows; returns
+    the shifted copy and the index of the changed rows."""
+    chosen = rows.sample(frac=fraction, random_state=seed).index
+    shifted = rows.copy()
+    shifted.loc[chosen, feature] = shifted.loc[chosen, feature] * factor
+    return shifted, chosen
