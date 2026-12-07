@@ -19,11 +19,12 @@ RUN --mount=type=cache,target=/root/.cache/uv arch=$(uname -m) && case "$arch" i
         "torch @ https://download.pytorch.org/whl/cpu/torch-${TORCH_VERSION}%2Bcpu-cp312-cp312-${wheel}.whl"
 
 # The rest of the rag group at the locked versions, without torch and its CUDA stack.
-COPY pyproject.toml uv.lock README.md ./
+COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv uv export --frozen --no-dev --group rag --no-hashes --no-emit-project \
         | grep -vE '^(torch|triton|nvidia-|cuda-)' > /tmp/requirements.txt \
     && uv pip install --no-deps -r /tmp/requirements.txt \
     && python -c "import torch; print('torch', torch.__version__)"
+COPY README.md ./
 COPY src ./src
 RUN uv pip install --no-deps . \
     && python -c "from mlops_longterm_stock_prediction.rag.config import load_rag_config; \

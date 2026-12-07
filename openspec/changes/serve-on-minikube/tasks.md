@@ -75,7 +75,7 @@
   - 7.4 and 7.5.
 
   Verify that every number equals a recorded measurement.
-- [ ] 7.2 Add a README section "Serving on Minikube (Lab 4)":
+- [x] 7.2 Add a README section "Serving on Minikube (Lab 4)":
   - prerequisites, `make up` and its time;
   - `kubectl get pods,svc`;
   - the missing-model and promotion outputs;
