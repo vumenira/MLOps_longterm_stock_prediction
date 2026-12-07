@@ -38,13 +38,14 @@ start_minikube() {
     fi
 }
 
-# The token comes from the environment, then the git-ignored .env, and is
+# The token comes from the environment, then the git-ignored .env (or ENV_FILE), and is
 # created (30 days) with the Databricks CLI only when neither has one.
 secret() {
-    if [ -z "${DATABRICKS_TOKEN:-}" ] && [ -f "$ROOT/.env" ]; then
+    local env_file=${ENV_FILE:-$ROOT/.env}
+    if [ -z "${DATABRICKS_TOKEN:-}" ] && [ -f "$env_file" ]; then
         set -a
-        # shellcheck disable=SC1091
-        . "$ROOT/.env"
+        # shellcheck disable=SC1090
+        . "$env_file"
         set +a
     fi
     if [ -z "${DATABRICKS_HOST:-}" ]; then
@@ -52,11 +53,11 @@ secret() {
             'from databricks.sdk import WorkspaceClient; print(WorkspaceClient().config.host)')
     fi
     if [ -z "${DATABRICKS_TOKEN:-}" ]; then
-        echo "no DATABRICKS_TOKEN: creating a 30-day personal access token, saved to .env"
+        echo "no DATABRICKS_TOKEN: creating a 30-day personal access token, saved to $env_file"
         DATABRICKS_TOKEN=$(databricks tokens create --lifetime-seconds 2592000 \
             --comment minikube -o json | python3 -c 'import json,sys; print(json.load(sys.stdin)["token_value"])')
         umask 077
-        printf 'DATABRICKS_HOST=%s\nDATABRICKS_TOKEN=%s\n' "$DATABRICKS_HOST" "$DATABRICKS_TOKEN" > "$ROOT/.env"
+        printf 'DATABRICKS_HOST=%s\nDATABRICKS_TOKEN=%s\n' "$DATABRICKS_HOST" "$DATABRICKS_TOKEN" > "$env_file"
     fi
     kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
     kubectl -n "$NAMESPACE" create secret generic databricks \
