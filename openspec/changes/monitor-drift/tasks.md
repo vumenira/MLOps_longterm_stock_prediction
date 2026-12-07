@@ -38,7 +38,7 @@
 ## 6. Injection and proofs
 
 - [x] 6.1 Write `scripts/replay.py` (design Decision 10) with a test that `shifted` changes exactly the seeded 30% of `ret_12m` by ×1.5 and nothing else. Verify that `make test` passes.
-- [ ] 6.2 Run the demo: a clean batch, a job run, a shifted batch, a job run. Verify, and keep the evidence:
+- [x] 6.2 Run the demo: a clean batch, a job run, a shifted batch, a job run. Verify, and keep the evidence:
   - the `ret_12m` score crosses the threshold only in the shifted window;
   - `Ret12mDrift` fires;
   - the Telegram message arrives (screenshot);
@@ -48,7 +48,7 @@
 
 ## 7. Documentation
 
-- [ ] 7.1 Update design.md:
+- [x] 7.1 Update design.md:
   - 5.5: the receiver, the first ten minutes, who approves a promotion;
   - 6.1: the drift-to-action diagram with our names;
   - 6.6: the table of metrics, thresholds, schedule and channel, plus the threshold paragraph from 2.2;
@@ -58,7 +58,7 @@
   - 7.5.
 
   Verify that every number equals the recorded evidence.
-- [ ] 7.2 Add a README section "Monitoring and drift (Lab 4)": `make export-monitoring`, the replay commands, the dashboard and Telegram screenshots, the injected shift. Add the scorecard rows "Monitoring scheduled" and "Drift signal reaches a human". Verify that the commands run as written and the image links resolve.
+- [x] 7.2 Add a README section "Monitoring and drift (Lab 4)": `make export-monitoring`, the replay commands, the dashboard and Telegram screenshots, the injected shift. Add the scorecard rows "Monitoring scheduled" and "Drift signal reaches a human". Verify that the commands run as written and the image links resolve.
 
 ## 8. Integration
 

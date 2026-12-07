@@ -519,7 +519,9 @@ Run on 2026-12-07 (UTC): the clean batch at 13:39, the shifted one at 13:50:53. 
 | clean, 13:30–13:40 | 2,004 (2,000 + the 4 smoke rows) | 0.105 | 9 of 13 | 0.162 / 0.173 | inactive |
 | shifted, 13:50–14:00 | 2,000 | **0.201** | 9 of 13 | 0.219 / 0.216 | **firing** (from 13:51:12) |
 
-**Final run with Telegram (17:20–17:40, scheduled runs only):** clean 2,004 rows, score 0.105; shifted 2,000 rows, score 0.201; `Ret12mDrift` active at 17:40:27 and delivered to Telegram half a minute later (0 failed notifications).
+**Final run with Telegram (17:20–17:40, scheduled runs only):** clean 2,004 rows, score 0.105; shifted 2,000 rows, score 0.201; `Ret12mDrift` active at 17:40:27 and delivered to Telegram half a minute later (0 failed notifications). The message as received, with the real `CoverageOff` alerts of 17:30 above it (times in UTC+2):
+
+<img src="docs/img/telegram_alert.png" alt="Ret12mDrift received in Telegram" width="360">
 
 The dashboard shows both windows: the `ret_12m` score under and over the red threshold line, the window rows and the request rate of both batches.
 
