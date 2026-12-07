@@ -39,6 +39,9 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.1",
 ]
+monitoring = [
+    "evidently==0.7.23",
+]
 rag = [
     "sentence-transformers>=6.3.0",
 ]

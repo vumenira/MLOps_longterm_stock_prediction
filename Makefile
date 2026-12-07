@@ -1,4 +1,4 @@
-.PHONY: setup lint format-check test deploy ingest train promote reproduce index explain ask eval questions images up smoke bench down
+.PHONY: setup lint format-check test deploy ingest train promote reproduce index explain ask eval questions images up smoke bench down export-monitoring calibrate replay
 
 setup:
 	uv sync
@@ -41,6 +41,15 @@ questions:
 
 eval:
 	HF_HUB_DISABLE_XET=1 uv run --group rag python -m mlops_longterm_stock_prediction.rag.evaluate $(MODE) $(if $(K),--k $(K)) $(if $(RUN_ID),--run-id $(RUN_ID)) $(if $(HAND_SCORES),--hand-scores $(HAND_SCORES)) $(if $(CHUNK_WORDS),--chunk-words $(CHUNK_WORDS))
+
+export-monitoring:
+	uv run python -m scripts.export_monitoring
+
+calibrate:
+	uv run --group monitoring python -m scripts.calibrate_threshold
+
+replay:
+	uv run python -m scripts.replay --batch $(BATCH) $(if $(ROWS),--rows $(ROWS))
 
 TAG := $(shell git rev-parse --short=12 HEAD)
 
