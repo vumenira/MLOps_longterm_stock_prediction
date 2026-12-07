@@ -64,7 +64,8 @@
                 "value": 0.12
               }
             ]
-          }
+          },
+          "min": 0
         },
         "overrides": []
       },
@@ -113,7 +114,9 @@
             "lineWidth": 2,
             "spanNulls": false
           },
-          "unit": "percentunit"
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
         },
         "overrides": []
       },
@@ -160,7 +163,8 @@
             "pointSize": 5,
             "lineWidth": 2,
             "spanNulls": false
-          }
+          },
+          "min": 0
         },
         "overrides": []
       },
@@ -207,7 +211,8 @@
             "pointSize": 5,
             "lineWidth": 2,
             "spanNulls": false
-          }
+          },
+          "min": 0
         },
         "overrides": []
       },
@@ -249,12 +254,13 @@
       "fieldConfig": {
         "defaults": {
           "custom": {
-            "drawStyle": "bars",
+            "drawStyle": "line",
             "showPoints": "always",
             "pointSize": 5,
             "lineWidth": 2,
             "spanNulls": false
-          }
+          },
+          "min": 0
         },
         "overrides": []
       },
@@ -324,7 +330,9 @@
             "lineWidth": 2,
             "spanNulls": false
           },
-          "unit": "percentunit"
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
         },
         "overrides": []
       },
@@ -535,9 +543,11 @@
             "showPoints": "always",
             "pointSize": 5,
             "lineWidth": 2,
-            "spanNulls": false
+            "spanNulls": false,
+            "axisSoftMax": 0.02
           },
-          "unit": "percentunit"
+          "unit": "percentunit",
+          "min": 0
         },
         "overrides": []
       },
@@ -557,7 +567,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum by (job) (rate(http_requests_total{path=~\"/predict|/ask\",status=~\"5..\"}[5m])) / sum by (job) (rate(http_requests_total{path=~\"/predict|/ask\"}[5m]))",
+          "expr": "(sum by (job) (rate(http_requests_total{path=~\"/predict|/ask\",status=~\"5..\"}[5m])) or sum by (job) (rate(http_requests_total{path=~\"/predict|/ask\"}[5m])) * 0) / sum by (job) (rate(http_requests_total{path=~\"/predict|/ask\"}[5m]))",
           "legendFormat": "{{job}}"
         }
       ]

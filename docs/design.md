@@ -161,8 +161,13 @@ Price / book from Lab 1 was dropped: the tags pulled do not include shares outst
 
 ### 5.5 Human in the loop
 
-- **Drift alert:** the author (acting as the on-call ML engineer) reviews the Evidently report and the alert, decides whether the drift is a data problem (broken source, schema change) or a real regime change, and triggers or skips a retrain.
-- **Model promotion:** a candidate that passes the automatic comparison (5.4) is registered in the Unity Catalog model registry with the alias `challenger`. The author reviews the global SHAP importance against the champion's and the coverage table, and moves the alias `champion` by hand. Nothing is promoted automatically.
+- **Drift alert (since Lab 4).** The receiver is the author, as the on-call ML engineer, in the Telegram chat of the alert bot (6.6). Every alert message carries the alert name, the value, the threshold, the dashboard address and a link to this runbook. The first ten minutes:
+  1. Open the Grafana dashboard `drift` (`make monitor`, then http://localhost:3000/d/drift) and the run of the window in the in-cluster MLflow experiment `drift_monitoring` (its HTML report shows each feature's distribution against the reference).
+  2. Check `drift_window_rows` and the request log (`/data/requests/<date>.jsonl` on the volume `request-log`) for a broken client: all values null, all equal, or a few tickers repeated, against a real shift spread over many tickers.
+  3. Compare the affected feature in the window with `gold.features` in Databricks for the same tickers and dates: if the source tables agree with the window, the shift is real; if not, the client or the pipeline is broken.
+  4. Decide. A data bug: fix it upstream, and the alert resolves with the next clean window. A regime change: open a retraining review (below). A freshness alert (`DriftWindowEmpty`, `RequestLogWriteErrors`, `DriftJobStale`) is always a bug in our system: restore the log or the job first, because no other alert can be trusted while it fires.
+  Nothing is retrained or promoted automatically.
+- **Model promotion:** a candidate that passes the automatic comparison (5.4) is registered in the Unity Catalog model registry with the alias `challenger`. The author approves a promotion: they review the global SHAP importance against the champion's and the coverage table, and move the alias `champion` by hand (`make promote`, then a restart of `ml-service`). Nothing is promoted automatically, also not after a drift alert.
 - **Override:** the author can pin the alias `champion` to an older version, or force `fallback: true` (baseline) for all requests, with one command. An override is recorded as a tag on the model version, with a reason. **Assumption:** a single reviewer, so no second approval.
 
 ## 6 Architecture and operations
@@ -183,7 +188,7 @@ flowchart LR
     LBL["Label source<br/>(Yahoo prices, 126 trading days later)"]
     SYS["<b>Stock quantile forecast system</b><br/>ingests, trains, serves, monitors"]
     AN["Portfolio analyst<br/>(dashboard, notebook)"]
-    ML["ML engineer on call<br/>(email)"]
+    ML["ML engineer on call<br/>(Telegram)"]
 
     YF -- "daily prices" --> SYS
     SEC -- "filings, fundamentals" --> SYS
@@ -214,11 +219,11 @@ flowchart TB
         TRN["train job: momentum baseline + LightGBM quantiles,<br/>purged time split, MLflow tracking"]
         REG["Unity Catalog model registry<br/>gold.excess_return_quantiles<br/>aliases champion / challenger"]
         BT["Batch scoring job, daily (Lab 4)<br/>gold.predictions"]
-        MON["Monitoring job (Lab 4): Evidently drift, interval width,<br/>coverage on matured labels -> Delta, AI/BI dashboard,<br/>SQL alert by email"]
     end
     subgraph K8S["Minikube: online serving (Lab 4)"]
         K8["ml-service (FastAPI)<br/>champion from the in-cluster MLflow"]
-        PRM["Prometheus + Grafana (monitor-drift)<br/>latency, errors, requests"]
+        MON["drift-monitor CronJob (every 10 min)<br/>Evidently drift, coverage on matured labels"]
+        PRM["Prometheus, Alertmanager, Grafana<br/>drift, latency, errors, requests"]
     end
     CON["Consumer: portfolio analyst"]
 
@@ -234,10 +239,10 @@ flowchart TB
     BT --> CON
     K8 --> CON
     K8 -- "request log: features, prediction" --> MON
-    BT -- "predictions" --> MON
+    FT -- "reference sample and labels<br/>(make export-monitoring, once)" --> MON
+    MON -- "Pushgateway" --> PRM
     K8 -- "/metrics" --> PRM
-    ING -- "labels: prices 6 months later" --> MON
-    MON -- "trigger retraining review" --> TRN
+    PRM -- "Telegram alert, human review (5.5)" --> TRN
 ```
 
 #### Training, tracking and registry
@@ -263,6 +268,7 @@ Marks on the diagram:
 - The **quality gate** sits between `transform` and `load`. A failing check raises an error, which fails the job run, so a bad batch never reaches the silver tables and nothing has to be cleaned up. The test is in the README.
 - The **training path** reads a point-in-time training set from the gold feature table. The **serving path** reads the latest features per ticker. Training-serving skew can enter at this split.
 - **Decided in Lab 4:** Free Edition has no online tables, so **the request carries the features**: the 13 `FEATURES` of one ticker and date, which the analyst's client or a replay script reads from `gold.features`. Rejected: a SQL warehouse query per request (quota and latency), a daily snapshot inside the pod (one more refresh job), and Lakebase (one more service for a lookup the client can do).
+- Monitoring on Minikube replaced the planned Databricks monitoring job and SQL alert (Lab 4): it watches what is served, and it uses no Databricks compute after the one-off export of the reference sample. The daily batch scoring job (`BT`) is not built; drift is measured on the online request log.
 - The dashed line is the registry mirror: an init container of the forecast service copies the Unity Catalog version with the alias into the cluster's MLflow, with its lineage tags and the source version (`uc_version`).
 
 #### Retrieval pipeline (Lab 3)
@@ -311,6 +317,36 @@ flowchart LR
 
 One parameter, four values, one table (7.2).
 
+#### Drift to action (Lab 4)
+
+```mermaid
+flowchart LR
+    REQ["Analyst client or<br/>scripts/replay.py"]
+    SVC["ml-service /predict<br/>(champion v9)"]
+    LOG[("PVC request-log<br/>one JSON line per served row")]
+    REF[("PVC monitoring-data<br/>reference.parquet: 5,000 training rows<br/>labels.parquet: label store")]
+    JOB["CronJob drift-monitor, every 10 min<br/>window = last 10 min of the log<br/>Evidently: Wasserstein per feature,<br/>prediction drift, coverage, pinball"]
+    MLF["in-cluster MLflow<br/>experiment drift_monitoring<br/>HTML report per window"]
+    PGW["Pushgateway<br/>job drift_monitor"]
+    PROM["Prometheus<br/>scrapes services + Pushgateway<br/>rules.yml: Ret12mDrift > 0.12,<br/>CoverageOff, DriftWindowEmpty,<br/>RequestLogWriteErrors, DriftJobStale,<br/>MlServiceErrors, MlServiceLatencyP95"]
+    AM["Alertmanager<br/>Telegram receiver"]
+    GRA["Grafana<br/>dashboard drift"]
+    ENG["On-call ML engineer<br/>runbook 5.5"]
+    ACT["Fix upstream data bug,<br/>or retraining review,<br/>promotion by hand"]
+
+    REQ --> SVC -- "append" --> LOG --> JOB
+    REF --> JOB
+    JOB -- "report" --> MLF
+    JOB -- "metrics" --> PGW --> PROM
+    SVC -- "/metrics: rows served,<br/>log write errors, latency" --> PROM
+    PROM -- "firing / resolved" --> AM -- "message" --> ENG
+    PROM --> GRA --> ENG
+    MLF --> ENG
+    ENG --> ACT
+```
+
+The freshness alerts compare the data with the traffic, not the job status: `DriftWindowEmpty` fires when the service served rows but every window was empty, which a green job does not show.
+
 #### Deployment
 
 Topology on the laptop (Lab 4). Every object is in [deploy/k8s/](../deploy/k8s/) (kustomize), and `make up` creates it.
@@ -339,7 +375,13 @@ flowchart TB
         LLM["Deployment llm-service :8000<br/>/ask, /health/*, /metrics<br/>MiniLM in the image, snapshot in emptyDir"]
         MLF["Deployment mlflow :5000<br/>MLflow 3.18 server, SQLite"]
         PVC[("PVC mlflow-data 1 Gi")]
+        subgraph MON["Monitoring (deploy/k8s/monitoring/)"]
+            CJ["CronJob drift-monitor<br/>image drift-monitor:&lt;commit&gt;"]
+            PV2[("PVCs request-log, monitoring-data,<br/>prometheus-data")]
+            OBS["Pushgateway :9091, Prometheus :9090,<br/>Alertmanager :9093, Grafana :3000"]
+        end
     end
+    TG["Telegram Bot API"]
     USER["Analyst or script<br/>kubectl port-forward"]
 
     GIT -- "databricks bundle deploy" --> DBX
@@ -356,6 +398,13 @@ flowchart TB
     CFG -.-> LLM
     USER --> ML
     USER --> LLM
+    ML -- "request log" --> PV2
+    PV2 --> CJ
+    CJ -- "models:/...@champion, run per window" --> MLF
+    CJ -- "push" --> OBS
+    OBS -- "scrape /metrics" --> ML
+    OBS -- "scrape /metrics" --> LLM
+    OBS -- "alerts (token in Secret telegram)" --> TG
 ```
 
 - **Readiness.** Each service starts HTTP at once and loads its model or index in a background thread, retrying every 15 s. `/health/live` is 200 while the process runs; `/health/ready` is 503 with the reason until the load and a self-test pass (a prediction on the model's input example, or an embedding of a fixed query). Kubernetes probes them every 5 s (readiness) and 10 s (liveness), so a missing model takes the pod out of the Service without restarting it in a loop.
@@ -430,20 +479,29 @@ Mitigation: everything is code in git, so `databricks bundle deploy` rebuilds th
 
 ### 6.6 Monitoring and alarms
 
-First draft; Lab 4 makes it real.
+Two layers. On Databricks, the pipeline guards its own data (quality gate, row counts, freshness of `silver.prices`). On Minikube, since Lab 4, the deployed system watches what it serves. Code: [monitoring/](../src/mlops_longterm_stock_prediction/monitoring/), manifests: [deploy/k8s/monitoring/](../deploy/k8s/monitoring/), rules: [rules.yml](../deploy/k8s/monitoring/rules.yml).
 
-| What is logged / computed | Threshold (all **Assumptions**) | Who is alerted |
-| --- | --- | --- |
-| Pipeline freshness: latest price date in `silver.prices` | Alert if older than 2 trading days (catches a job that "succeeds" but re-reads the same partition) | ML engineer (the author) by email (Databricks SQL alert) |
-| Row counts per ingestion run and per ticker | Alert if a run's row count is 0 or below 80% of the previous run's | ML engineer |
-| Quality gate failures (schema, nulls, ranges) | Any failure stops the run and alerts | ML engineer |
-| Feature drift (Evidently, population stability / KS test) on each feature versus the training reference | Alert if more than 30% of features drift for 5 consecutive days | ML engineer |
-| Prediction distribution and interval width (10–90 spread) | Alert if the median spread moves by more than 50% versus the last 90 days | ML engineer |
-| Quantile crossing rate in raw model outputs | Alert above 5% of predictions | ML engineer |
-| Quantile coverage on matured labels | Alert if any quantile's coverage deviates by more than 5 percentage points from nominal over the last 3 months of matured predictions | ML engineer, triggers the retraining review (5.5) |
-| Latency p95, error rate, fallback rate (Prometheus scrape of `/metrics` on Minikube) | p95 > 500 ms, errors > 1%, fallback > 0 | ML engineer |
+- **Current window:** `ml-service` appends every served row (time, request id, ticker, as-of date, 13 features, five quantiles, in-cluster and Unity Catalog version) to a JSON Lines request log on the volume `request-log`. The job reads the records of the last 10 minutes before it starts, and nothing else.
+- **Reference window:** 5,000 training rows (2010–2021, seed 42) of `gold.features@v10`, the table version in the champion's (v9) `data_version` tag, exported once by `make export-monitoring` with the labels and purge of the training code. The same export holds the held-out rows for replay and the label store (`.cache/monitoring/`, not committed: Yahoo terms).
+- **Schedule:** CronJob `drift-monitor` every 10 minutes; Evidently `DataDriftPreset` (Wasserstein distance normed by the reference std for numeric features, Jensen–Shannon for `sector`); results to the Pushgateway; each report as an HTML artifact of a run in the in-cluster MLflow experiment `drift_monitoring`.
+- **Channel:** Prometheus evaluates the rules, Alertmanager sends firing and resolved alerts to the on-call Telegram chat (bot token in the Secret `telegram`); without a token `make up` deploys a null receiver and warns. Grafana dashboard `drift` (port-forward 3000).
 
-Because labels arrive after 6 months, coverage cannot be checked for new predictions for 6 months; the label-free rows above are the only early warning in that window.
+| What is computed | Threshold | For | Who is alerted |
+| --- | --- | --- | --- |
+| Drift score of `ret_12m`, the champion's only input (`Ret12mDrift`) | > **0.12** in a window of ≥ 2,000 rows (paragraph below) | one window | On-call ML engineer, Telegram |
+| Coverage per quantile on matured labels (`CoverageOff`) | \|coverage − quantile\| > 5 points over ≥ 100 labeled rows | one window | On-call ML engineer, Telegram; opens the retraining review (5.5) |
+| Rows served but every window empty (`DriftWindowEmpty`) | rows served in 30 min > 0 and max window rows in 30 min = 0 | 10 min | On-call ML engineer, Telegram |
+| Request-log write failures (`RequestLogWriteErrors`) | > 0 in 10 min | – | On-call ML engineer, Telegram |
+| Drift job stale (`DriftJobStale`) | no completed run for 30 min (three intervals) | 5 min | On-call ML engineer, Telegram |
+| `/predict` errors (`MlServiceErrors`) | 5xx share > 1% over 10 min | 10 min | On-call ML engineer, Telegram |
+| `/predict` p95 latency (`MlServiceLatencyP95`) | > 500 ms over 10 min (6.3 budget) | 10 min | On-call ML engineer, Telegram |
+| Drift of all 13 features, drifted share, prediction drift of the median and the 10–90 width, pinball loss | dashboard only (Evidently flags a feature at 0.1) | – | – |
+| LLM service: refusals, unknown citations, tokens, latency | dashboard only | – | – |
+| Pipeline: freshness of `silver.prices`, row counts, quality gate (Databricks) | older than 2 trading days; a run below 80% of the previous; any gate failure stops the run | – | ML engineer: a failed job run in the Databricks Jobs UI (no notification configured; **assumption** for a paid workspace: a job e-mail) |
+
+**Why 0.12 on `ret_12m`.** The consumer is the portfolio analyst who reads the forecast. The momentum champion (v9) puts a stock into one of five buckets by `ret_12m` alone, so a shift in `ret_12m` moves stocks between buckets and changes every quantile the analyst sees. The other 12 features do not change its output, and a shift in one feature leaves Evidently's drifted share at 1/13, far below its 0.5 default. The cut was measured ([scripts/calibrate_threshold.py](../scripts/calibrate_threshold.py), [eval/drift_calibration.json](../eval/drift_calibration.json)) on 200 clean and 200 shifted windows per window size, drawn from the held-out test period (2023-07 to 2026-04); a shifted window has `ret_12m` × 1.5 in a random 30% of its rows. The market has drifted since training: the clean test windows already score a median 0.097 (2,000 rows) against the 2010–2021 reference, and the 2022–2023 validation period is further off (95th percentile 0.417 at 1,000 rows), so it cannot serve as the clean set. KS p-values, the first plan, could not separate the injected shift from this background: 5.5% detection at a 5% false-alarm rate on 300-row windows. The threshold is therefore the 95th percentile of the clean test windows: **0.12 on windows of 2,000 rows, a measured false-alarm rate of 5.0% per window and a detection rate of 99.5%**. 2,000 rows is the smallest size measured with at least 90% detection (300 rows: 58%; 1,000: 88.5%); the score depends on the window size, and the same cut gives 22.5% false alarms at 1,000 rows, so the alert requires a full window. Costs: a false alarm costs the on-call engineer about ten minutes (5.5); at 5% per window it is accepted, because full windows are rare (**assumption:** the analyst's batch traffic fills a few 2,000-row windows a day, not 144). A missed drift costs the analyst one more 10-minute window of forecasts from shifted inputs; two misses in a row have a probability of about 0.003%.
+
+Because labels arrive after 6 months, coverage cannot be checked for new predictions for 6 months; the label-free rows above are the only early warning in that window. The replay set reproduces delayed labels: its rows are 2023–2026, their labels matured by 2026-11, and the job joins only labels whose `label_end` has passed.
 
 ### 6.7 Cost
 
@@ -469,7 +527,7 @@ For comparison, Lab 1 estimated about 500 USD per month for the self-hosted stac
 | SEC EDGAR | Upstream owner of filings and XBRL facts | Official API, fair-use rate limit (about 10 requests/s) and a User-Agent with contact details. Schema is stable per XBRL tag; changes are caught by the quality gate. |
 | Constituents list | Upstream universe and sector table | Static CSV in the repository, refreshed manually each quarter. |
 | Portfolio analyst | Downstream consumer | `POST /predict` on `ml-service` (Minikube, through `kubectl port-forward`) and the Delta table `gold.predictions`. Request: rows of ticker, as-of date and the 13 features; a missing feature is a 422 naming it. Response: per row the five quantiles, plus the registered model name, the in-cluster version, the Unity Catalog version it mirrors, the alias and the lineage tags. Planned: p_outperform, top-3 features. Changes to the schema are versioned (`/v1/`). Filing questions: `POST /ask` on `llm-service`. |
-| ML engineer (author) | Alert recipient | Email from a Databricks SQL alert with the alert name, the metric, its value and a link to the dashboard. |
+| ML engineer (author) | Alert recipient | Telegram message from Alertmanager (firing and resolved) with the alert name, the value, the threshold, the dashboard address and the runbook link (5.5, 6.6). |
 
 ### 6.9 Risks and uncertainties
 
@@ -486,6 +544,12 @@ For comparison, Lab 1 estimated about 500 USD per month for the self-hosted stac
 | Free Edition fair-usage quota shuts compute down for the day (for example just before the defense) | Keep jobs small (a sample of tickers, small batches); avoid heavy runs before the defense; keep screenshots of every required run in `docs/img/` |
 | Free Edition account deleted after inactivity, or limits change | Everything is code in git (Asset Bundle, `src/`); `databricks bundle deploy` rebuilds the jobs in a new workspace; raw data can be re-ingested from the sources |
 | Outbound internet allowlist changes and Yahoo or SEC become unreachable from Databricks | Fallback: run the extract step locally or in GitHub Actions and upload the raw files to the UC Volume with the Databricks CLI; the rest of the pipeline is unchanged |
+| The held-out period already drifts against the 2010–2021 reference, so clean windows look drifted | Measured before choosing the threshold (6.6): it is the 95th percentile of clean test windows, and the paragraph states that the market has drifted since training |
+| A drift score depends on the window size | Calibrated on 300, 1,000 and 2,000 rows; `Ret12mDrift` requires the calibrated 2,000 rows |
+| Memory: serving, the monitoring stack and a running drift job share 4 GB | Memory limits per component (6.7); measured with `kubectl top` (7.3); the LLM service is the first to scale to 0 |
+| The Pushgateway keeps the last value when the job stops | `DriftJobStale` uses the completion timestamp, not the value |
+| A reviewer has no Telegram bot | `make up` deploys a null receiver and warns; the README shows the message received |
+| The request-log volume is ReadWriteOnce and shared by the service and the CronJob | Works on single-node Minikube only (documented); a managed cluster would write the log to object storage |
 | Vendor lock-in to Databricks | Business logic stays plain Python in `src/`, independent of the platform; only orchestration and storage are Databricks-specific |
 
 ## 7 Other
