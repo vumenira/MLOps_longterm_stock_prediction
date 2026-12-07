@@ -292,7 +292,7 @@ The actual cost is 0 USD on Free Edition. The list price uses the pay-per-token 
 | `rag_k5_rejudge` | 0.917 (0.938) | 4.67 / 4.64 / 5.00 | 0 | 0 / 0.60 | 1.00 / 1.00 | 0.58 |
 | `rag_k10_rejudge` | 0.924 (0.944) | 4.69 / 4.72 / 5.00 | 0 | 0 / 0.33 | 1.00 / 0.97 | 0.51 |
 
-The chunk-size sweep (retrieval only) gives hit rate at 5 of 0.861 / 0.861 / 0.778 and MRR at 5 of 0.548 / 0.618 / 0.557 for 200 / 300 / 500 words, so 300 stays. The 300-word run reproduces the built index exactly. The reference answer never reaches the answering model; a test enforces it.
+The chunk-size sweep (retrieval only) gives hit rate at 5 of 0.861 / 0.861 / 0.778 and MRR at 5 of 0.548 / 0.618 / 0.557 for 200 / 300 / 500 words, so 300 stays. The 300-word run reproduces the built index exactly. The reference answer never reaches the answering model; a test enforces it. Per-dimension agreement with 13 hand-scored answers is 12 of 13 on every dimension; the one miss is MSFT-3, which the judge passes although it contradicts the reference.
 
 The figures below are drawn from the MLflow API by [scripts/render_filing_qa_figures.py](scripts/render_filing_qa_figures.py) (`uv run python scripts/render_filing_qa_figures.py`), not captured from the UI. In the workspace: **Experiments** → `filing_qa`.
 

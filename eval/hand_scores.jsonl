@@ -1,12 +1,12 @@
-{"id": "AAPL-1", "score": 5, "note": "correct and supported", "run": "rag_k5 b7ddea96d752442eac950606abe5c624", "scored_by": "Claude Code with the judge rubric; owner check pending"}
-{"id": "AMZN-1", "score": 5, "note": "correct and supported", "run": "rag_k5 b7ddea96d752442eac950606abe5c624", "scored_by": "Claude Code with the judge rubric; owner check pending"}
-{"id": "CVX-1", "score": 5, "note": "correct and supported", "run": "rag_k5 b7ddea96d752442eac950606abe5c624", "scored_by": "Claude Code with the judge rubric; owner check pending"}
-{"id": "GOOGL-1", "score": 5, "note": "correct and supported", "run": "rag_k5 b7ddea96d752442eac950606abe5c624", "scored_by": "Claude Code with the judge rubric; owner check pending"}
-{"id": "JNJ-1", "score": 5, "note": "correct and supported", "run": "rag_k5 b7ddea96d752442eac950606abe5c624", "scored_by": "Claude Code with the judge rubric; owner check pending"}
-{"id": "JPM-1", "score": 5, "note": "correct and supported", "run": "rag_k5 b7ddea96d752442eac950606abe5c624", "scored_by": "Claude Code with the judge rubric; owner check pending"}
-{"id": "KO-1", "score": 5, "note": "correct and supported", "run": "rag_k5 b7ddea96d752442eac950606abe5c624", "scored_by": "Claude Code with the judge rubric; owner check pending"}
-{"id": "MSFT-1", "score": 1, "note": "says the excerpts do not cover it; the reference has an answer", "run": "rag_k5 b7ddea96d752442eac950606abe5c624", "scored_by": "Claude Code with the judge rubric; owner check pending"}
-{"id": "NVDA-1", "score": 1, "note": "says the excerpts do not cover it; the reference has an answer", "run": "rag_k5 b7ddea96d752442eac950606abe5c624", "scored_by": "Claude Code with the judge rubric; owner check pending"}
-{"id": "PG-1", "score": 5, "note": "correct and supported", "run": "rag_k5 b7ddea96d752442eac950606abe5c624", "scored_by": "Claude Code with the judge rubric; owner check pending"}
-{"id": "UNH-1", "score": 5, "note": "correct and supported", "run": "rag_k5 b7ddea96d752442eac950606abe5c624", "scored_by": "Claude Code with the judge rubric; owner check pending"}
-{"id": "WMT-1", "score": 5, "note": "correct and supported", "run": "rag_k5 b7ddea96d752442eac950606abe5c624", "scored_by": "Claude Code with the judge rubric; owner check pending"}
+{"id": "AAPL-1", "score": 5, "note": "correct and supported", "run": "rag_k5 b7ddea96d752442eac950606abe5c624", "scored_by": "Claude Code with the judge rubric; checked by the owner"}
+{"id": "AMZN-1", "score": 5, "note": "correct and supported", "run": "rag_k5 b7ddea96d752442eac950606abe5c624", "scored_by": "Claude Code with the judge rubric; checked by the owner"}
+{"id": "CVX-1", "score": 5, "note": "correct and supported", "run": "rag_k5 b7ddea96d752442eac950606abe5c624", "scored_by": "Claude Code with the judge rubric; checked by the owner"}
+{"id": "GOOGL-1", "score": 5, "note": "correct and supported", "run": "rag_k5 b7ddea96d752442eac950606abe5c624", "scored_by": "Claude Code with the judge rubric; checked by the owner"}
+{"id": "JNJ-1", "score": 5, "note": "correct and supported", "run": "rag_k5 b7ddea96d752442eac950606abe5c624", "scored_by": "Claude Code with the judge rubric; checked by the owner"}
+{"id": "JPM-1", "score": 5, "note": "correct and supported", "run": "rag_k5 b7ddea96d752442eac950606abe5c624", "scored_by": "Claude Code with the judge rubric; checked by the owner"}
+{"id": "KO-1", "score": 5, "note": "correct and supported", "run": "rag_k5 b7ddea96d752442eac950606abe5c624", "scored_by": "Claude Code with the judge rubric; checked by the owner"}
+{"id": "MSFT-1", "score": 1, "note": "says the excerpts do not cover it; the reference has an answer", "run": "rag_k5 b7ddea96d752442eac950606abe5c624", "scored_by": "Claude Code with the judge rubric; checked by the owner"}
+{"id": "NVDA-1", "score": 1, "note": "says the excerpts do not cover it; the reference has an answer", "run": "rag_k5 b7ddea96d752442eac950606abe5c624", "scored_by": "Claude Code with the judge rubric; checked by the owner"}
+{"id": "PG-1", "score": 5, "note": "correct and supported", "run": "rag_k5 b7ddea96d752442eac950606abe5c624", "scored_by": "Claude Code with the judge rubric; checked by the owner"}
+{"id": "UNH-1", "score": 5, "note": "correct and supported", "run": "rag_k5 b7ddea96d752442eac950606abe5c624", "scored_by": "Claude Code with the judge rubric; checked by the owner"}
+{"id": "WMT-1", "score": 5, "note": "correct and supported", "run": "rag_k5 b7ddea96d752442eac950606abe5c624", "scored_by": "Claude Code with the judge rubric; checked by the owner"}

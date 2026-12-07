@@ -123,6 +123,7 @@ The worked example is **AAPL-1** of `rag_k5_rejudge` (run `1a7dfb01586049a692114
   - `judge_agreement.<dim>_n`, the pairs per dimension, and `judge_agreement_n`, the hand-scored answers found in the run.
 
   The Lab 3 one-score file `eval/hand_scores.jsonl` still works with the same command and logs `judge_agreement_exact` and `judge_agreement_within_1`.
+- **Result** on `rag_k5_rejudge`: 12 of 13 agree on every dimension; the one disagreement is MSFT-3 (section 4). Table: [design.md 7.2](design.md#72-experiment-results). The scores were made by Claude Code, not blind to the judge, with the scoring delegated by the owner (`scored_by` in the file).
 - **Limits:** 13 pairs give counts, not confident rates. The flags are expected to be mostly false, so a match rate near 1 says little on its own; a mismatch on one answer is what to read.
 
 ## 6. Run kinds

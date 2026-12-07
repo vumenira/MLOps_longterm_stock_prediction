@@ -3,7 +3,7 @@
 ## 1. Branch and Lab 3 tails
 
 - [x] 1.1 Create the branch `improve-llm-evaluation` from `main` and commit the archive of `add-filing-qa` (`openspec/changes/archive/2026-12-07-add-filing-qa/`, the new main specs `openspec/specs/filing-qa`, `filing-retrieval`, `llm-evaluation`). Verify that `openspec list --specs` shows six specs and `openspec validate --specs` passes.
-- [ ] 1.2 In `eval/filing_qa.jsonl`, set `reviewed` to `"edited by Claude Code; checked by the owner"`. In `eval/hand_scores.jsonl`, set `scored_by` to `"Claude Code with the judge rubric; checked by the owner"`. Replace the sentence "The hand scores were made by the assistant … to be confirmed by the author" in design.md 7.2. Verify with `grep -r "owner check pending" eval docs`, which must return nothing.
+- [x] 1.2 In `eval/filing_qa.jsonl`, set `reviewed` to `"edited by Claude Code; checked by the owner"`. In `eval/hand_scores.jsonl`, set `scored_by` to `"Claude Code with the judge rubric; checked by the owner"`. Replace the sentence "The hand scores were made by the assistant … to be confirmed by the author" in design.md 7.2. Verify with `grep -r "owner check pending" eval docs`, which must return nothing.
 
 ## 2. Content-only evaluation-set hash
 
@@ -62,8 +62,8 @@
 ## 7. Per-dimension hand check
 
 - [x] 7.1 Add a command that writes a review sheet for the 12 Lab 3 hand-check answers plus MSFT-3 from the re-judge run to `.cache/rag/review_sheet.md`. The sheet shows the question, the excerpts, the answer and the reference, with the judge hidden. Verify that the file lists 13 answers and contains no judge values.
-- [ ] 7.2 The owner fills in `eval/hand_scores_dimensions.jsonl`: `id`, the five dimensions, `note`, `run`, `scored_by`. Verify that every row has all fields and its id is in the re-judge run.
-- [ ] 7.3 Extend `MODE=agreement` to the new format (design Decision 6): exact and within-one agreement for each 1–5 dimension, match rate for each flag, and `judge_agreement_n`. The old format keeps working. Add tests for both formats, then run it on the re-judge run. Verify that the metrics appear on that run.
+- [x] 7.2 The owner fills in `eval/hand_scores_dimensions.jsonl`: `id`, the five dimensions, `note`, `run`, `scored_by`. Verify that every row has all fields and its id is in the re-judge run.
+- [x] 7.3 Extend `MODE=agreement` to the new format (design Decision 6): exact and within-one agreement for each 1–5 dimension, match rate for each flag, and `judge_agreement_n`. The old format keeps working. Add tests for both formats, then run it on the re-judge run. Verify that the metrics appear on that run.
 
 ## 8. Chunk-size sweep
 
@@ -82,7 +82,7 @@
   - the reading of the reviewer's notes, including that the reference answer never reaches the answering model.
 
   Verify that every command in it runs as written and every metric name matches a logged metric.
-- [ ] 9.2 Update design.md:
+- [x] 9.2 Update design.md:
   - 5.4: a short summary and a link to `docs/llm-evaluation.md`;
   - 7.2: `rag_k5` old versus re-judged by dimension, the code metrics, per-dimension agreement and the chunk-size table, with the content-only hash note;
   - 7.5: a changelog row.

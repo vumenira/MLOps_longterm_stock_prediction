@@ -580,7 +580,7 @@ MLflow experiment `filing_qa`. All runs use the same evaluation set (36 question
   - MSFT-3 was answered wrongly (the opposite of the reference), and the judge still gave it 4.
 
   No answer cited a chunk it was not given (`hallucinated_source_rate` 0 for all three `rag` runs).
-- **Judge check** (`rag_k5`, 12 answers, one per company, scored by hand with the judge's rubric; `eval/hand_scores.jsonl`): exact agreement 0.83, within ±1 0.92. The two disagreements are both refusals. The rubric scores "says the information is not available" as 1, but the judge gave 5 and 2. Together with MSFT-3 above, this shows the judge is lenient when retrieval misses, so `answer_score` is an upper bound. The next change is a judge rule that a refusal scores 1 whenever the reference has an answer. The hand scores were made by the assistant with the rubric and are to be confirmed by the author.
+- **Judge check** (`rag_k5`, 12 answers, one per company, scored by hand with the judge's rubric; `eval/hand_scores.jsonl`): exact agreement 0.83, within ±1 0.92. The two disagreements are both refusals. The rubric scores "says the information is not available" as 1, but the judge gave 5 and 2. Together with MSFT-3 above, this shows the judge is lenient when retrieval misses, so `answer_score` is an upper bound. The next change is a judge rule that a refusal scores 1 whenever the reference has an answer. The hand scores were made by Claude Code with the rubric and checked by the owner.
 
 #### Filing Q&A: multi-dimension judge, code metrics, chunk size (2026-12-07)
 
@@ -606,7 +606,17 @@ The Lab 3 review found the single judge score too coarse, so the answers of the 
 - **The judge is not fully deterministic** at temperature 0 on the shared endpoint. On the same NVDA-3 answer it gave correctness 4 in one k = 10 re-judge and 3 in the other. Differences of one point on single answers are noise at this sample size.
 - **Copying from the evidence is common, not a leak.** At k = 5, 58% of answers share at least 12 consecutive words with the evidence (mean 16.5), against 3% for the baseline, which never sees it. The answer model sees the evidence only inside retrieved chunks; the reference answer never reaches it (test `test_rag_reference_isolation.py`).
 - **The judge's known false pass remains.** MSFT-3 at k = 5 answers the opposite of the reference and still gets correctness 5 and no unsupported claim. `answer_score` is still an upper bound by about one question in 36.
-- **Per-dimension agreement** with a hand check of 13 answers (the 12 of the Lab 3 hand check plus MSFT-3): the review sheet and code are ready (`MODE=review-sheet`, `MODE=agreement`). The owner's scores in `eval/hand_scores_dimensions.jsonl` are pending, so no agreement is logged on the new runs yet.
+- **Per-dimension agreement** (`rag_k5_rejudge`, 13 answers: the 12 of the Lab 3 hand check plus MSFT-3; `eval/hand_scores_dimensions.jsonl`, logged with `make eval MODE=agreement`):
+
+  | Dimension | Pairs | Exact | Within ±1 / match |
+  | --- | --- | --- | --- |
+  | correctness | 13 | 12 / 13 (0.92) | 0.92 |
+  | completeness | 13 | 12 / 13 (0.92) | 0.92 |
+  | relevance | 13 | 12 / 13 (0.92) | 1.00 |
+  | unsupported_claim | 13 | – | 12 / 13 (0.92) |
+  | uses_context | 13 | – | 13 / 13 (1.00) |
+
+  Every disagreement is MSFT-3: the hand check gives correctness 1, completeness 1, relevance 4 and an unsupported claim, the judge 5, 5, 5 and none. The two refusals that the Lab 3 judge scored 5 and 2 (MSFT-1, NVDA-1) now agree, so the refusal rule fixed the Lab 3 disagreements. The hand scores were made by Claude Code from the review sheet (`make eval MODE=review-sheet`), not blind to the judge's output; the owner delegated the scoring. With 13 pairs these are counts, not confident rates, and the flags are mostly false, so the one mismatch is what to read.
 - **Two rubric rules are enforced in code** because the judge broke them, and the first runs are kept with the tag `superseded_by`:
   - without excerpts, both flags are not applicable. The first baseline re-judge (`b76318936fc34ba1a3dc28bc2d85c351`) got true/false flags and 17 of 36 unsupported claims;
   - a refusal scores correctness and completeness 1 when the reference has an answer. The first k = 10 re-judge (`36c28e5b83904d9495cbd8761fb12619`) scored the MSFT-3 refusal 5. The k = 3 and k = 5 re-judges, made before this rule was enforced, have every refusal at 1 already.
