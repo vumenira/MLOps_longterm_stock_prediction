@@ -61,7 +61,7 @@
               },
               {
                 "color": "red",
-                "value": "__RET12M_THRESHOLD__"
+                "value": 0.12
               }
             ]
           }

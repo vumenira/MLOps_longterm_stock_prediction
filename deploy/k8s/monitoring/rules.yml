@@ -5,14 +5,14 @@ groups:
     rules:
       - alert: Ret12mDrift
         expr: |
-          drift_feature_score{feature="ret_12m"} > __RET12M_THRESHOLD__
-          and on (job) drift_window_rows >= __CALIBRATED_ROWS__
+          drift_feature_score{feature="ret_12m"} > 0.12
+          and on (job) drift_window_rows >= 2000
         labels:
           severity: page
         annotations:
           summary: ret_12m, the only input of the momentum champion, drifted from the training reference
           value: '{{ $value | printf "%.3f" }}'
-          threshold: "__RET12M_THRESHOLD__ (Wasserstein, normed; windows of at least __CALIBRATED_ROWS__ rows)"
+          threshold: "0.12 (Wasserstein, normed; windows of at least 2000 rows)"
           dashboard: http://localhost:3000/d/drift
           runbook: https://github.com/vumenira/MLOps_longterm_stock_prediction/blob/main/docs/design.md#55-human-in-the-loop
       - alert: CoverageOff
