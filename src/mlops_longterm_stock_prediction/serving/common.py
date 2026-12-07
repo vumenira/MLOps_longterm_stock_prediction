@@ -72,15 +72,22 @@ def run_loader(
 ) -> None:
     while not stop.is_set():
         state.attempts += 1
+        started = time.perf_counter()
+        log.info("load attempt %d", state.attempts)
         try:
             info, resources = load()
         except Exception as error:  # noqa: BLE001 - any failure means not ready
             state.set_failed(error)
-            log.warning("load attempt %d failed: %s", state.attempts, state.reason)
+            log.warning(
+                "load attempt %d failed after %.1fs: %s",
+                state.attempts,
+                time.perf_counter() - started,
+                state.reason,
+            )
             stop.wait(retry_seconds)
             continue
         state.set_ready(info, resources)
-        log.info("ready: %s", info)
+        log.info("ready after %.1fs: %s", time.perf_counter() - started, info)
         return
 
 
@@ -121,6 +128,8 @@ def create_service(
     load: Loader,
     retry_seconds: float = RETRY_SECONDS,
 ) -> FastAPI:
+    # uvicorn configures only its own loggers; without this the loader is silent.
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     state = Readiness()
     metrics = Metrics(service)
     stop = threading.Event()

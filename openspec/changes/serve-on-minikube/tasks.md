@@ -30,7 +30,7 @@
 
 ## 4. Kubernetes manifests
 
-- [ ] 4.1 Write `deploy/k8s/` (kustomize):
+- [x] 4.1 Write `deploy/k8s/` (kustomize):
   - namespace `stocks`;
   - MLflow Deployment, Service and PVC;
   - ML service Deployment (init container `registry_sync`, probes, resources) and Service;
@@ -38,7 +38,7 @@
   - the `serving-config` ConfigMap.
 
   Verify that `kubectl kustomize deploy/k8s` renders and `kubectl apply --dry-run=server` accepts it.
-- [ ] 4.2 Create the `rag-config` ConfigMap from `rag.yml` and the `databricks` Secret from the environment or `.env` (add `.env` to `.gitignore`). Verify that `git grep -i dapi` finds no token, and that `/health/ready` of the LLM service reports the same `config_sha` as `make eval` logs on this commit.
+- [x] 4.2 Create the `rag-config` ConfigMap from `rag.yml` and the `databricks` Secret from the environment or `.env` (add `.env` to `.gitignore`). Verify that `git grep -i dapi` finds no token, and that `/health/ready` of the LLM service reports the same `config_sha` as `make eval` logs on this commit.
 
 ## 5. One command
 
