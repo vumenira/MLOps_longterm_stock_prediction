@@ -1,0 +1,7 @@
+{{ define "telegram.message" }}{{ range .Alerts }}<b>{{ if eq .Status "firing" }}FIRING{{ else }}RESOLVED{{ end }}: {{ .Labels.alertname }}</b>
+{{ .Annotations.summary }}
+value: {{ .Annotations.value }}
+threshold: {{ .Annotations.threshold }}
+dashboard: {{ .Annotations.dashboard }}
+runbook: {{ .Annotations.runbook }}
+{{ end }}{{ end }}

@@ -1,0 +1,60 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: drift-monitor-config
+data:
+  WINDOW_MINUTES: "10"
+  MIN_ROWS: "100"
+  REQUEST_LOG_DIR: /data/requests
+  MONITORING_DIR: /monitoring
+  PUSHGATEWAY: pushgateway:9091
+  EXPERIMENT: drift_monitoring
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: drift-monitor
+spec:
+  schedule: "*/10 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 480
+      template:
+        metadata:
+          labels:
+            app: drift-monitor
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            fsGroup: 1000
+          containers:
+            - name: drift-monitor
+              image: drift-monitor:IMAGE_TAG
+              imagePullPolicy: IfNotPresent
+              envFrom:
+                - configMapRef: {name: serving-config}
+                - configMapRef: {name: drift-monitor-config}
+              resources:
+                requests: {memory: 384Mi, cpu: 100m}
+                limits: {memory: 768Mi}
+              volumeMounts:
+                - name: request-log
+                  mountPath: /data/requests
+                  readOnly: true
+                - name: monitoring-data
+                  mountPath: /monitoring
+          volumes:
+            - name: request-log
+              persistentVolumeClaim:
+                claimName: request-log
+                readOnly: true
+            - name: monitoring-data
+              persistentVolumeClaim:
+                claimName: monitoring-data

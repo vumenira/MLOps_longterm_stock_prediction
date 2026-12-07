@@ -1,0 +1,63 @@
+# The config (Secret alertmanager-config) and the bot token (Secret telegram) are
+# created by scripts/cluster.sh from the environment or .env, not by kustomize.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alertmanager
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: alertmanager
+  template:
+    metadata:
+      labels:
+        app: alertmanager
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+      containers:
+        - name: alertmanager
+          image: prom/alertmanager:v0.28.1
+          imagePullPolicy: IfNotPresent
+          args:
+            - --config.file=/etc/alertmanager/config/alertmanager.yml
+            - --storage.path=/alertmanager
+          ports:
+            - containerPort: 9093
+          readinessProbe:
+            httpGet: {path: /-/ready, port: 9093}
+            periodSeconds: 10
+          resources:
+            requests: {memory: 32Mi, cpu: 10m}
+            limits: {memory: 64Mi}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/alertmanager/config
+            - name: telegram
+              mountPath: /etc/alertmanager/telegram
+              readOnly: true
+            - name: data
+              mountPath: /alertmanager
+      volumes:
+        - name: config
+          secret:
+            secretName: alertmanager-config
+        - name: telegram
+          secret:
+            secretName: telegram
+            optional: true
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alertmanager
+spec:
+  selector:
+    app: alertmanager
+  ports:
+    - port: 9093
+      targetPort: 9093

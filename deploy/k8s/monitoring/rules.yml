@@ -1,0 +1,103 @@
+# Thresholds and their justification: docs/design.md 6.6. The ret_12m threshold
+# and window size come from scripts/calibrate_threshold.py (eval/drift_calibration.json).
+groups:
+  - name: drift
+    rules:
+      - alert: Ret12mDrift
+        expr: |
+          drift_feature_score{feature="ret_12m"} > __RET12M_THRESHOLD__
+          and on (job) drift_window_rows >= __CALIBRATED_ROWS__
+        labels:
+          severity: page
+        annotations:
+          summary: ret_12m, the only input of the momentum champion, drifted from the training reference
+          value: '{{ $value | printf "%.3f" }}'
+          threshold: "__RET12M_THRESHOLD__ (Wasserstein, normed; windows of at least __CALIBRATED_ROWS__ rows)"
+          dashboard: http://localhost:3000/d/drift
+          runbook: https://github.com/vumenira/MLOps_longterm_stock_prediction/blob/main/docs/design.md#55-human-in-the-loop
+      - alert: CoverageOff
+        expr: |
+          (
+               abs(drift_coverage{quantile="0.1"} - 0.1) > 0.05
+            or abs(drift_coverage{quantile="0.25"} - 0.25) > 0.05
+            or abs(drift_coverage{quantile="0.5"} - 0.5) > 0.05
+            or abs(drift_coverage{quantile="0.75"} - 0.75) > 0.05
+            or abs(drift_coverage{quantile="0.9"} - 0.9) > 0.05
+          )
+          and on (job) drift_labeled_rows >= 100
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Coverage of q{{ $labels.quantile }} on matured labels is off nominal by more than 5 points'
+          value: '{{ $value | printf "%.3f" }} off nominal'
+          threshold: "|coverage - quantile| > 0.05 over at least 100 labeled rows"
+          dashboard: http://localhost:3000/d/drift
+          runbook: https://github.com/vumenira/MLOps_longterm_stock_prediction/blob/main/docs/design.md#55-human-in-the-loop
+
+  - name: freshness
+    rules:
+      # A green job is not a fresh table: rows were served, but no window saw them.
+      - alert: DriftWindowEmpty
+        expr: |
+          sum(increase(ml_predict_rows_total[30m])) > 0
+          and on () max_over_time(drift_window_rows[30m]) == 0
+        for: 10m
+        labels:
+          severity: page
+        annotations:
+          summary: The ML service served rows in the last 30 minutes but every drift window was empty
+          value: '{{ $value | printf "%.0f" }} rows served'
+          threshold: "rows served > 0 and window rows == 0 over 30m"
+          dashboard: http://localhost:3000/d/drift
+          runbook: https://github.com/vumenira/MLOps_longterm_stock_prediction/blob/main/docs/design.md#55-human-in-the-loop
+      - alert: RequestLogWriteErrors
+        expr: sum(increase(request_log_errors_total[10m])) > 0
+        labels:
+          severity: page
+        annotations:
+          summary: The ML service could not write served rows to the request log
+          value: '{{ $value | printf "%.0f" }} rows lost'
+          threshold: "> 0 in 10m"
+          dashboard: http://localhost:3000/d/drift
+          runbook: https://github.com/vumenira/MLOps_longterm_stock_prediction/blob/main/docs/design.md#55-human-in-the-loop
+      - alert: DriftJobStale
+        expr: time() - drift_job_last_success_timestamp_seconds > 1800
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: The drift job has not completed for more than three schedule intervals
+          value: '{{ $value | printf "%.0f" }} s since the last run'
+          threshold: "> 1800 s"
+          dashboard: http://localhost:3000/d/drift
+          runbook: https://github.com/vumenira/MLOps_longterm_stock_prediction/blob/main/docs/design.md#55-human-in-the-loop
+
+  - name: service
+    rules:
+      - alert: MlServiceErrors
+        expr: |
+          sum(rate(http_requests_total{job="ml-service",path="/predict",status=~"5.."}[10m]))
+          / sum(rate(http_requests_total{job="ml-service",path="/predict"}[10m])) > 0.01
+        for: 10m
+        labels:
+          severity: page
+        annotations:
+          summary: More than 1% of /predict requests fail
+          value: '{{ $value | humanizePercentage }}'
+          threshold: "> 1% over 10m"
+          dashboard: http://localhost:3000/d/drift
+          runbook: https://github.com/vumenira/MLOps_longterm_stock_prediction/blob/main/docs/design.md#55-human-in-the-loop
+      - alert: MlServiceLatencyP95
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_request_duration_seconds_bucket{job="ml-service",path="/predict"}[10m]))
+          ) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: /predict p95 latency is above the 500 ms budget
+          value: '{{ $value | humanizeDuration }}'
+          threshold: "> 500 ms over 10m"
+          dashboard: http://localhost:3000/d/drift
+          runbook: https://github.com/vumenira/MLOps_longterm_stock_prediction/blob/main/docs/design.md#55-human-in-the-loop

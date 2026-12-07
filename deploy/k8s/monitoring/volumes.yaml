@@ -1,0 +1,33 @@
+# ReadWriteOnce, shared by the ML service (writer) and the drift CronJob (reader):
+# works because Minikube has one node. A managed cluster would use object storage.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: request-log
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+# Reference sample, label store and the cached reference predictions; filled by
+# `make up` from .cache/monitoring (never committed).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: monitoring-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: prometheus-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi

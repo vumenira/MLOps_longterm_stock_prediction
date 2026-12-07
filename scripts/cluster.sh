@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Brings the serving system up on Minikube, checks it, or takes it down.
-# Usage: scripts/cluster.sh up | smoke | bench | down | secret | manifests
+# Usage: scripts/cluster.sh up | smoke | bench | monitor | down | secret | manifests
 set -euo pipefail
 
 NAMESPACE=stocks
@@ -9,6 +9,7 @@ TAG=${TAG:-$(git -C "$ROOT" rev-parse --short=12 HEAD)}
 ML_PORT=${ML_PORT:-18000}
 LLM_PORT=${LLM_PORT:-18001}
 STARTED=$(date +%s)
+TMP=$(mktemp -d)
 STEP_STARTED=$STARTED
 TIMINGS=()
 
@@ -36,6 +37,8 @@ start_minikube() {
     else
         minikube start --memory 4096 --cpus 2 --kubernetes-version v1.30.0
     fi
+    # kubectl top (memory evidence in design.md 7.3).
+    minikube addons enable metrics-server >/dev/null
 }
 
 # The token comes from the environment, then the git-ignored .env (or ENV_FILE), and is
@@ -69,6 +72,65 @@ secret() {
         --dry-run=client -o yaml | kubectl apply -f -
 }
 
+env_value() {
+    local name=$1 env_file=${ENV_FILE:-$ROOT/.env}
+    if [ -n "${!name:-}" ]; then
+        printf '%s' "${!name}"
+    elif [ -f "$env_file" ]; then
+        sed -n "s/^$name=//p" "$env_file" | tail -n 1
+    fi
+}
+
+# Alertmanager delivers to Telegram when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID
+# are set (environment or .env); otherwise to a null receiver, with a warning.
+alerting() {
+    local dir=$ROOT/deploy/k8s/monitoring/alertmanager token chat
+    token=$(env_value TELEGRAM_BOT_TOKEN)
+    chat=$(env_value TELEGRAM_CHAT_ID)
+    if [ -n "$token" ] && [ -n "$chat" ]; then
+        kubectl -n "$NAMESPACE" create secret generic telegram \
+            --from-literal=token="$token" --dry-run=client -o yaml | kubectl apply -f -
+        sed "s/__TELEGRAM_CHAT_ID__/$chat/" "$dir/alertmanager.yml" > "$TMP/alertmanager.yml"
+        echo "alerts go to Telegram chat $chat"
+    else
+        cp "$dir/alertmanager-null.yml" "$TMP/alertmanager.yml"
+        echo "WARNING: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not set: alerts are delivered nowhere" >&2
+    fi
+    kubectl -n "$NAMESPACE" create secret generic alertmanager-config \
+        --from-file=alertmanager.yml="$TMP/alertmanager.yml" \
+        --from-file=telegram.tmpl="$dir/telegram.tmpl" \
+        --dry-run=client -o yaml | kubectl apply -f -
+}
+
+PROMETHEUS_IMAGE=prom/prometheus:v3.5.0
+
+check_rules() {
+    kubectl -n "$NAMESPACE" run promtool-check --rm -i --quiet --restart=Never \
+        --image="$PROMETHEUS_IMAGE" --command -- \
+        sh -c 'cat > /tmp/rules.yml && promtool check rules /tmp/rules.yml' \
+        < "$ROOT/deploy/k8s/monitoring/rules.yml"
+}
+
+# Copies the exported reference and label store into the PVC monitoring-data,
+# through a short-lived pod, and drops the cached reference predictions.
+monitoring_data() {
+    local dir=$ROOT/.cache/monitoring
+    if [ ! -f "$dir/reference.parquet" ] || [ ! -f "$dir/labels.parquet" ]; then
+        echo "WARNING: $dir is missing: run make export-monitoring, then make up; the drift job fails until then" >&2
+        return
+    fi
+    kubectl -n "$NAMESPACE" delete pod monitoring-copy --ignore-not-found --wait
+    kubectl -n "$NAMESPACE" run monitoring-copy --restart=Never --image=busybox:1.37 \
+        --overrides='{"spec":{"volumes":[{"name":"d","persistentVolumeClaim":{"claimName":"monitoring-data"}}],"containers":[{"name":"c","image":"busybox:1.37","command":["sleep","600"],"volumeMounts":[{"name":"d","mountPath":"/monitoring"}]}]}}'
+    kubectl -n "$NAMESPACE" wait pod/monitoring-copy --for=condition=Ready --timeout=180s
+    for file in reference.parquet reference.json labels.parquet; do
+        kubectl -n "$NAMESPACE" cp "$dir/$file" "monitoring-copy:/monitoring/$file"
+    done
+    kubectl -n "$NAMESPACE" exec monitoring-copy -- \
+        sh -c 'rm -f /monitoring/reference_predictions_*.parquet; chmod -R a+rwX /monitoring; ls -l /monitoring'
+    kubectl -n "$NAMESPACE" delete pod monitoring-copy --wait=false
+}
+
 manifests() {
     kubectl kustomize "$ROOT/deploy/k8s" | sed "s/:IMAGE_TAG\$/:$TAG/"
 }
@@ -90,6 +152,18 @@ port_forward() {
     exit 1
 }
 
+# Port-forwards the dashboards until Ctrl-C.
+monitor() {
+    kubectl -n "$NAMESPACE" port-forward svc/grafana 3000:3000 >/dev/null 2>&1 &
+    kubectl -n "$NAMESPACE" port-forward svc/prometheus 9090:9090 >/dev/null 2>&1 &
+    kubectl -n "$NAMESPACE" port-forward svc/alertmanager 9093:9093 >/dev/null 2>&1 &
+    kubectl -n "$NAMESPACE" port-forward svc/ml-service "$ML_PORT":8000 >/dev/null 2>&1 &
+    trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+    echo "Grafana http://localhost:3000/d/drift  Prometheus http://localhost:9090"
+    echo "Alertmanager http://localhost:9093  ML service http://localhost:$ML_PORT  (Ctrl-C stops)"
+    wait
+}
+
 smoke() {
     port_forward
     (cd "$ROOT" && uv run --no-dev python scripts/smoke.py \
@@ -109,10 +183,17 @@ up() {
     make -C "$ROOT" images
     step "namespace, Secret, ConfigMaps"
     secret
+    step "alerting config, rule check"
+    alerting
+    check_rules
     step "kubectl apply"
     manifests | kubectl apply -f -
+    step "monitoring data"
+    monitoring_data
     step "rollout"
-    for deployment in mlflow ml-service llm-service; do
+    # Alertmanager reads its Secret only at start.
+    kubectl -n "$NAMESPACE" rollout restart deployment/alertmanager
+    for deployment in mlflow ml-service llm-service pushgateway prometheus alertmanager grafana; do
         kubectl -n "$NAMESPACE" rollout status "deployment/$deployment" --timeout=600s
     done
     kubectl -n "$NAMESPACE" get pods,svc
@@ -129,12 +210,13 @@ down() {
 case "${1:-}" in
     up) up ;;
     smoke) smoke ;;
+    monitor) monitor ;;
     bench) shift && bench "$@" ;;
     down) down ;;
     secret) secret ;;
     manifests) manifests ;;
     *)
-        echo "usage: $0 up | smoke | bench | down | secret | manifests" >&2
+        echo "usage: $0 up | smoke | bench | monitor | down | secret | manifests" >&2
         exit 2
         ;;
 esac

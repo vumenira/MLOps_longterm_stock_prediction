@@ -10,3 +10,4 @@ resources:
   - mlflow.yaml
   - ml-service.yaml
   - llm-service.yaml
+  - monitoring

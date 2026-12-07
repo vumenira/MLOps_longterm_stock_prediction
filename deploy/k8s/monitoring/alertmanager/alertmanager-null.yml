@@ -1,0 +1,8 @@
+# No TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID: alerts are evaluated and visible in
+# the Alertmanager UI, but delivered nowhere.
+route:
+  receiver: "null"
+  group_by: [alertname]
+
+receivers:
+  - name: "null"

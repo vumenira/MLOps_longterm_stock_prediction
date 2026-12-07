@@ -1,4 +1,4 @@
-.PHONY: setup lint format-check test deploy ingest train promote reproduce index explain ask eval questions images up smoke bench down export-monitoring calibrate replay
+.PHONY: setup lint format-check test deploy ingest train promote reproduce index explain ask eval questions images up smoke bench down export-monitoring calibrate replay monitor
 
 setup:
 	uv sync
@@ -59,6 +59,7 @@ images:
 		git status --short --untracked-files=no; exit 1; }
 	minikube image build -t ml-service:$(TAG) -f deploy/ml.Dockerfile --build-opt=build-arg=GIT_COMMIT=$(TAG) .
 	minikube image build -t llm-service:$(TAG) -f deploy/llm.Dockerfile --build-opt=build-arg=GIT_COMMIT=$(TAG) .
+	minikube image build -t drift-monitor:$(TAG) -f deploy/monitor.Dockerfile --build-opt=build-arg=GIT_COMMIT=$(TAG) .
 
 up:
 	scripts/cluster.sh up
@@ -68,6 +69,9 @@ smoke:
 
 bench:
 	scripts/cluster.sh bench
+
+monitor:
+	scripts/cluster.sh monitor
 
 down:
 	scripts/cluster.sh down
