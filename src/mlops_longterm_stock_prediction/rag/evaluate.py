@@ -186,12 +186,23 @@ def code_checks(
     }
 
 
-# The judge does not reliably return null for the flags without excerpts (the first
-# baseline re-judge flagged 17 of 36), so not applicable is enforced here.
-def judge_fields(parsed: dict, has_excerpts: bool) -> dict:
-    if has_excerpts:
-        return parsed
-    return parsed | dict.fromkeys(FLAGS)
+# The judge does not reliably apply two rubric rules (the first baseline re-judge
+# flagged 17 of 36 answers without excerpts; rag_k10 MSFT-3 scored a refusal 5), so
+# both are enforced here and every refusal override is counted.
+def judge_fields(
+    parsed: dict, has_excerpts: bool, refusal: bool = False, reference: str = ""
+) -> dict:
+    fields = dict(parsed)
+    if not has_excerpts:
+        fields |= dict.fromkeys(FLAGS)
+    override = (
+        refusal
+        and bool(reference.strip())
+        and (fields["correctness"] != 1 or fields["completeness"] != 1)
+    )
+    if override:
+        fields |= {"correctness": 1, "completeness": 1}
+    return fields | {"judge_refusal_override": override}
 
 
 def score_answer(
@@ -199,13 +210,20 @@ def score_answer(
 ) -> tuple[dict, LLMResponse]:
     context = "" if hits is None else format_context(hits)
     verdict = judge(client, record, answer, context, llm)
-    parsed = judge_fields(parse_judge(verdict.text), has_excerpts=hits is not None)
+    checks = code_checks(record, answer, list(chunk_ids), hits, span)
+    parsed = judge_fields(
+        parse_judge(verdict.text),
+        has_excerpts=hits is not None,
+        refusal=checks["refusal"],
+        reference=record["reference_answer"],
+    )
     row = {
         "id": record["id"],
         "answer": answer,
         "chunk_ids": list(chunk_ids),
-        **code_checks(record, answer, list(chunk_ids), hits, span),
+        **checks,
         **{d: parsed[d] for d in (*SCORES, *FLAGS)},
+        "judge_refusal_override": parsed["judge_refusal_override"],
         "judge_reason": parsed["reason"],
         "judge_raw": verdict.text,
         "judge_latency_s": verdict.latency_s,
@@ -249,6 +267,9 @@ def answer_metrics(rows: list[dict]) -> dict:
     for dim in SCORES:
         metrics[f"judge.{dim}_mean"] = _rate(r[dim] for r in rows if r[dim] is not None)
     metrics["answer_score"] = (metrics["judge.correctness_mean"] - 1) / (MAX_SCORE - 1)
+    metrics["judge_refusal_overrides"] = sum(
+        bool(r.get("judge_refusal_override")) for r in rows
+    )
     metrics["judge_unparsed"] = sum(any(r[d] is None for d in SCORES) for r in rows)
     return metrics
 

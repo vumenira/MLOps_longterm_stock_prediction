@@ -393,8 +393,25 @@ def test_rechunking_the_rebuilt_document_reproduces_the_offsets():
 
 def test_flags_are_not_applicable_without_excerpts_whatever_the_judge_says():
     parsed = parse_judge(FULL)
-    assert judge_fields(parsed, has_excerpts=True) == parsed
+    assert judge_fields(parsed, has_excerpts=True) == parsed | {
+        "judge_refusal_override": False
+    }
     baseline = judge_fields(parsed, has_excerpts=False)
     assert baseline["unsupported_claim"] is None
     assert baseline["uses_context"] is None
     assert baseline["correctness"] == 4
+
+
+def test_refusal_scores_correctness_one_when_the_reference_has_an_answer():
+    lenient = parse_judge(FULL.replace('"correctness": 4', '"correctness": 5'))
+    fixed = judge_fields(lenient, True, refusal=True, reference="It rose 68%.")
+    assert fixed["correctness"] == 1
+    assert fixed["completeness"] == 1
+    assert fixed["judge_refusal_override"] is True
+    kept = judge_fields(lenient, True, refusal=False, reference="It rose 68%.")
+    assert kept["correctness"] == 5
+    assert kept["judge_refusal_override"] is False
+    assert (
+        answer_metrics([row(judge_refusal_override=True)])["judge_refusal_overrides"]
+        == 1
+    )

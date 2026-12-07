@@ -56,8 +56,8 @@
 
   Add tests, with MLflow and the client stubbed, that a mismatched `index_sha` stops with both hashes in the message and that the rebuilt context equals `format_context` of the same chunks. Verify that `make test` passes.
 - [x] 6.2 Run `make eval MODE=rejudge RUN_ID=b7ddea96d752442eac950606abe5c624` (`rag_k5`, 36 judge calls, about 0.4 DBU). Verify that the run appears in **Experiments → `filing_qa`** with `source_run_id`, the new `prompt_sha.judge`, per-dimension means and the code metrics, and record its id here. Run `rag_k5_rejudge`: `1a7dfb01586049a692114a0df2bd6689`.
-- [ ] 6.3 Optional, the same day if quota allows: re-judge `baseline_no_retrieval`, 36 calls. Verify that its `unsupported_claim` and `uses_context` are not applicable, not counted as failures.
-- [ ] 6.4 Optional, on another day: re-judge `rag_k3` and `rag_k10`, 72 calls. Verify that the three re-judged runs give one table of dimensions by k.
+- [x] 6.3 Optional, the same day if quota allows: re-judge `baseline_no_retrieval`, 36 calls. Verify that its `unsupported_claim` and `uses_context` are not applicable, not counted as failures.
+- [x] 6.4 Optional, on another day: re-judge `rag_k3` and `rag_k10`, 72 calls. Verify that the three re-judged runs give one table of dimensions by k.
 
 ## 7. Per-dimension hand check
 
