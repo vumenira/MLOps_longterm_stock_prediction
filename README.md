@@ -500,6 +500,8 @@ The market has drifted since training: a clean 2,000-row window already scores a
 
 [scripts/replay.py](scripts/replay.py) sends 2,000 held-out rows from the test period to `/predict` in requests of 20. The shifted batch uses the same seeded rows, with `ret_12m` × 1.5 in a seeded 30% of them (600 rows), so the two windows differ only by the injected shift. The sent rows and the shifted flags are kept in `.cache/monitoring/replay_<batch>_<time>.parquet`; the request log is never edited.
 
+With `make monitor` running in another terminal (the replay posts to `localhost:18000`):
+
 ```bash
 make replay BATCH=clean
 kubectl -n stocks create job --from=cronjob/drift-monitor drift-clean-1      # or wait for the schedule
@@ -537,6 +539,6 @@ The drifted share stays at 9 of 13 in both windows: the other features (dollar v
 | Cost and latency recorded | Every `filing_qa` run that calls the LLM logs tokens in and out as reported by the API, the actual cost (0 USD) and the list-price cost, and p50 / p95 latency over 36 calls, the first call included | Lab 3 |
 | Services containerized | `make images` builds `ml-service` and `llm-service` from [deploy/](deploy/) inside Minikube, refuses uncommitted changes, and tags both with the commit, which `/health/ready` reports | Lab 4 |
 | Services deployed with health contracts | Deployments with readiness (`/health/ready`) and liveness (`/health/live`) probes, settings from ConfigMaps and the token from a Secret; the model is loaded by alias from MLflow in the cluster; with no model the pod is `0/1` and the Service has no endpoint, [above](#proof-no-model-no-traffic); promotion without a rebuild, [above](#proof-promotion-without-a-rebuild) | Lab 4 |
+| One command brings the system up | `make up` on a clean clone and a fresh Minikube ends with a successful `/predict` and `/ask` in 8 min 25 s, [above](#bring-it-up) | Lab 4 |
 | Monitoring scheduled | CronJob `drift-monitor` every 10 minutes: Evidently drift per feature, prediction drift and coverage on matured labels, pushed to Prometheus and kept as MLflow runs; Grafana dashboard `drift`, [above](#monitoring-and-drift-lab-4) | Lab 4 |
 | Drift signal reaches a human | A replayed shift of `ret_12m` crosses the measured threshold (0.12, 5% false alarms, 99.5% detection) and `Ret12mDrift` fires; Alertmanager delivers it to Telegram; freshness alerts fire when the job stops or the log stays empty, [above](#proof-an-injected-shift-reaches-the-dashboard-and-the-alert) | Lab 4 |
-| One command brings the system up | `make up` on a clean clone and a fresh Minikube ends with a successful `/predict` and `/ask` in 8 min 25 s, [above](#bring-it-up) | Lab 4 |
