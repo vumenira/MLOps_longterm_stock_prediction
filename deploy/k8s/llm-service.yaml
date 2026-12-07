@@ -1,0 +1,69 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: llm-service
+  template:
+    metadata:
+      labels:
+        app: llm-service
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+        - name: llm-service
+          image: llm-service:IMAGE_TAG
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+          env:
+            - name: RAG_CONFIG
+              value: /config/rag.yml
+            - name: SNAPSHOT_DIR
+              value: /data
+            - name: SNAPSHOT_PATH
+              valueFrom:
+                configMapKeyRef: {name: serving-config, key: SNAPSHOT_PATH}
+          envFrom:
+            - secretRef: {name: databricks}
+          readinessProbe:
+            httpGet: {path: /health/ready, port: 8000}
+            periodSeconds: 5
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: {path: /health/live, port: 8000}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests: {memory: 768Mi, cpu: 100m}
+            limits: {memory: 1228Mi}
+          volumeMounts:
+            - name: snapshot
+              mountPath: /data
+            - name: rag-config
+              mountPath: /config
+              readOnly: true
+      volumes:
+        - name: snapshot
+          emptyDir: {}
+        - name: rag-config
+          configMap:
+            name: rag-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm-service
+spec:
+  selector:
+    app: llm-service
+  ports:
+    - port: 8000
+      targetPort: 8000

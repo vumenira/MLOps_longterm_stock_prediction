@@ -1,0 +1,80 @@
+{
+  "rows": [
+    {
+      "ticker": "JNJ",
+      "as_of": "2026-11-30",
+      "features": {
+        "ret_1m": -0.010497,
+        "ret_3m": 0.024304,
+        "ret_6m": 0.224349,
+        "ret_12m": 0.333066,
+        "vol_60d": 0.015862,
+        "max_drawdown_12m": -0.109591,
+        "rel_ret_3m": 0.066426,
+        "rel_ret_12m": 0.243101,
+        "dollar_volume_20d": 2309830505.345917,
+        "pe_trailing": 24.565729,
+        "revenue_growth_yoy": 0.060481,
+        "net_margin": 0.284565,
+        "sector": "Health Care"
+      }
+    },
+    {
+      "ticker": "JPM",
+      "as_of": "2026-11-30",
+      "features": {
+        "ret_1m": -0.061907,
+        "ret_3m": -0.090169,
+        "ret_6m": 0.097098,
+        "ret_12m": 0.067864,
+        "vol_60d": 0.014323,
+        "max_drawdown_12m": -0.154717,
+        "rel_ret_3m": -0.048047,
+        "rel_ret_12m": -0.022101,
+        "dollar_volume_20d": 2428709377.560577,
+        "pe_trailing": 16.0994,
+        "revenue_growth_yoy": 0.027546,
+        "net_margin": 0.312683,
+        "sector": "Financials"
+      }
+    },
+    {
+      "ticker": "KO",
+      "as_of": "2026-11-30",
+      "features": {
+        "ret_1m": 0.033613,
+        "ret_3m": 0.088446,
+        "ret_6m": 0.235193,
+        "ret_12m": 0.351406,
+        "vol_60d": 0.011282,
+        "max_drawdown_12m": -0.078676,
+        "rel_ret_3m": 0.130568,
+        "rel_ret_12m": 0.261441,
+        "dollar_volume_20d": 1991589215.667458,
+        "pe_trailing": 31.559211,
+        "revenue_growth_yoy": 0.018699,
+        "net_margin": 0.273399,
+        "sector": "Consumer Staples"
+      }
+    },
+    {
+      "ticker": "NVDA",
+      "as_of": "2026-11-30",
+      "features": {
+        "ret_1m": -0.286015,
+        "ret_3m": -0.308267,
+        "ret_6m": -0.318512,
+        "ret_12m": -0.151695,
+        "vol_60d": 0.051747,
+        "max_drawdown_12m": -0.475297,
+        "rel_ret_3m": -0.266145,
+        "rel_ret_12m": -0.241659,
+        "dollar_volume_20d": 58498035808.33153,
+        "pe_trailing": 31.132654,
+        "revenue_growth_yoy": 0.654735,
+        "net_margin": 0.556025,
+        "sector": "Information Technology"
+      }
+    }
+  ]
+}

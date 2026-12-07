@@ -16,3 +16,6 @@ data_sample/
 
 # local caches
 .cache/
+
+# local secrets
+.env

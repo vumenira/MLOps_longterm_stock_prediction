@@ -73,11 +73,15 @@ DEFAULT_CATALOG = "stocks"
 LOCAL_SNAPSHOT = Path(".cache") / "rag" / "chunks.parquet"
 
 
-# Matches the bundle's dev-mode schema prefix (dev_<short user name>_gold).
-def default_snapshot_path(workspace, catalog: str = DEFAULT_CATALOG) -> str:
+# Matches the bundle's dev-mode schema prefix (dev_<short user name>_<layer>).
+def dev_schema(workspace, layer: str = "gold") -> str:
     user = workspace.current_user.me().user_name.split("@")[0]
     short_name = re.sub(r"[^a-z0-9]", "_", user.lower())
-    return f"/Volumes/{catalog}/dev_{short_name}_gold/rag/chunks.parquet"
+    return f"dev_{short_name}_{layer}"
+
+
+def default_snapshot_path(workspace, catalog: str = DEFAULT_CATALOG) -> str:
+    return f"/Volumes/{catalog}/{dev_schema(workspace)}/rag/chunks.parquet"
 
 
 # Downloads through the Files API, so reading the index uses no Databricks compute.

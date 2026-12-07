@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: serving-config
+data:
+  MLFLOW_TRACKING_URI: http://mlflow:5000
+  MODEL_NAME: excess_return_quantiles
+  SERVING_ALIAS: champion
+  # Empty: the Unity Catalog model and the index snapshot are found from the
+  # token's user (stocks.dev_<user>_gold), as `make promote` and `make index` do.
+  UC_MODEL_NAME: ""
+  SNAPSHOT_PATH: ""

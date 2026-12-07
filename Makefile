@@ -1,4 +1,4 @@
-.PHONY: setup lint format-check test deploy ingest train promote reproduce index explain ask eval questions
+.PHONY: setup lint format-check test deploy ingest train promote reproduce index explain ask eval questions images up smoke bench down
 
 setup:
 	uv sync
@@ -41,3 +41,24 @@ questions:
 
 eval:
 	HF_HUB_DISABLE_XET=1 uv run --group rag python -m mlops_longterm_stock_prediction.rag.evaluate $(MODE) $(if $(K),--k $(K)) $(if $(RUN_ID),--run-id $(RUN_ID)) $(if $(HAND_SCORES),--hand-scores $(HAND_SCORES)) $(if $(CHUNK_WORDS),--chunk-words $(CHUNK_WORDS))
+
+TAG := $(shell git rev-parse --short=12 HEAD)
+
+images:
+	@test -z "$$(git status --porcelain --untracked-files=no)" || { \
+		echo "refusing to build: uncommitted changes, the image tag would not match its code"; \
+		git status --short --untracked-files=no; exit 1; }
+	minikube image build -t ml-service:$(TAG) -f deploy/ml.Dockerfile --build-opt=build-arg=GIT_COMMIT=$(TAG) .
+	minikube image build -t llm-service:$(TAG) -f deploy/llm.Dockerfile --build-opt=build-arg=GIT_COMMIT=$(TAG) .
+
+up:
+	scripts/cluster.sh up
+
+smoke:
+	scripts/cluster.sh smoke
+
+bench:
+	scripts/cluster.sh bench
+
+down:
+	scripts/cluster.sh down

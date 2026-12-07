@@ -81,3 +81,39 @@ def fundamentals() -> pd.DataFrame:
             fact(ticker, "eps_diluted", end, eps, filed),
         ]
     return pd.DataFrame(rows)
+
+
+TINY_CONFIG = {
+    "horizon_days": 126,
+    "feature_version": "v2",
+    "split": {"train_end": "2021-12-31"},
+    "baseline": {"momentum_buckets": 2},
+}
+
+
+def tiny_features(n: int = 40) -> pd.DataFrame:
+    from mlops_longterm_stock_prediction.features.build import FEATURES
+
+    rng = np.random.default_rng(0)
+    frame = pd.DataFrame(rng.normal(size=(n, len(FEATURES) - 1)), columns=FEATURES[:-1])
+    frame["sector"] = "Health Care"
+    return frame
+
+
+@pytest.fixture
+def log_tiny_baseline():
+    """Registers a two-bucket MomentumBaseline in the current MLflow registry
+    the way training does, and returns its version."""
+    from mlops_longterm_stock_prediction.model.baseline import MomentumBaseline
+    from mlops_longterm_stock_prediction.model.tracking import log_model_run, register
+
+    def log(name: str, lineage: dict[str, str]) -> str:
+        X = tiny_features()
+        y = pd.Series(np.linspace(-0.2, 0.2, len(X)))
+        model = MomentumBaseline([0.1, 0.25, 0.5, 0.75, 0.9], buckets=2).fit(X, y)
+        run_id = log_model_run(
+            "baseline_momentum", model, TINY_CONFIG, {"test_loss": 0.1}, lineage, X
+        )
+        return register(run_id, name, lineage)
+
+    return log
