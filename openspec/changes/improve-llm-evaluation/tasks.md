@@ -92,7 +92,7 @@
 
 ## 10. Integration
 
-- [ ] 10.1 Run `make lint format-check test` and `openspec validate improve-llm-evaluation --strict`. Open a PR without Claude attribution. Verify that CI is green.
+- [x] 10.1 Run `make lint format-check test` and `openspec validate improve-llm-evaluation --strict`. Open a PR without Claude attribution. Verify that CI is green.
 
 ## Workflow follow-up
 
