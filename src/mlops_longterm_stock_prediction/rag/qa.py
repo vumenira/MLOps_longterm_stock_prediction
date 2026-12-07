@@ -2,6 +2,7 @@ import argparse
 
 import pandas as pd
 
+from mlops_longterm_stock_prediction.rag.answer_checks import check_answer
 from mlops_longterm_stock_prediction.rag.config import load_rag_config
 from mlops_longterm_stock_prediction.rag.embedding import embed
 from mlops_longterm_stock_prediction.rag.index import ChunkIndex, download_snapshot
@@ -41,9 +42,11 @@ def answer_from_hits(
         "answer_rag", ticker=ticker, question=question, context=format_context(hits)
     )
     response = chat(client, prompt, config["llm"]["answer_model"], config["llm"])
+    chunk_ids = hits["chunk_id"].tolist()
     return {
         "answer": response.text,
-        "chunk_ids": hits["chunk_id"].tolist(),
+        "chunk_ids": chunk_ids,
+        **check_answer(response.text, chunk_ids),
         "response": response,
     }
 
@@ -58,7 +61,12 @@ def answer_with_retrieval(
 def answer_without_retrieval(client, question: str, ticker: str, config: dict) -> dict:
     prompt = render("answer_no_retrieval", ticker=ticker, question=question)
     response = chat(client, prompt, config["llm"]["answer_model"], config["llm"])
-    return {"answer": response.text, "chunk_ids": [], "response": response}
+    return {
+        "answer": response.text,
+        "chunk_ids": [],
+        **check_answer(response.text, []),
+        "response": response,
+    }
 
 
 def main() -> None:
@@ -82,6 +90,10 @@ def main() -> None:
     response = result["response"]
     print(result["answer"])
     print(f"\nchunks given: {result['chunk_ids']}")
+    print(
+        f"cited: {result['cited']}, unknown: {result['cited_unknown']}, "
+        f"refusal: {result['refusal']}"
+    )
     print(
         f"{response.model_id}: {response.prompt_tokens} in, "
         f"{response.completion_tokens} out, {response.latency_s:.2f}s"

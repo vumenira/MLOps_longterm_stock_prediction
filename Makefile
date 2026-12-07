@@ -40,4 +40,4 @@ questions:
 	uv run python -m mlops_longterm_stock_prediction.rag.questions
 
 eval:
-	HF_HUB_DISABLE_XET=1 uv run --group rag python -m mlops_longterm_stock_prediction.rag.evaluate $(MODE) $(if $(K),--k $(K)) $(if $(RUN_ID),--run-id $(RUN_ID))
+	HF_HUB_DISABLE_XET=1 uv run --group rag python -m mlops_longterm_stock_prediction.rag.evaluate $(MODE) $(if $(K),--k $(K)) $(if $(RUN_ID),--run-id $(RUN_ID)) $(if $(HAND_SCORES),--hand-scores $(HAND_SCORES)) $(if $(CHUNK_WORDS),--chunk-words $(CHUNK_WORDS))

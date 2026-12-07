@@ -17,6 +17,8 @@ FIELDS = (
     "generated_by",
     "reviewed",
 )
+CONTENT_FIELDS = ("id", "ticker", "question", "doc_id", "evidence", "reference_answer")
+EVAL_SET_HASH_VERSION = "content-v1"
 MIN_RECORDS = 30
 SHARED_WORDS = 5
 
@@ -41,7 +43,11 @@ def load_eval_set(path: Path = EVAL_SET) -> list[dict]:
 
 
 def eval_set_sha(path: Path = EVAL_SET) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    content = sorted(
+        ({f: r.get(f) for f in CONTENT_FIELDS} for r in load_eval_set(path)),
+        key=lambda r: r["id"],
+    )
+    return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
 
 
 def words(text: str) -> list[str]:
