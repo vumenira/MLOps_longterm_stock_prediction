@@ -2,16 +2,16 @@
 
 ## 1. Branch and Lab 3 tails
 
-- [ ] 1.1 Create the branch `improve-llm-evaluation` from `main` and commit the archive of `add-filing-qa` (`openspec/changes/archive/2026-12-07-add-filing-qa/`, the new main specs `openspec/specs/filing-qa`, `filing-retrieval`, `llm-evaluation`). Verify that `openspec list --specs` shows six specs and `openspec validate --specs` passes.
+- [x] 1.1 Create the branch `improve-llm-evaluation` from `main` and commit the archive of `add-filing-qa` (`openspec/changes/archive/2026-12-07-add-filing-qa/`, the new main specs `openspec/specs/filing-qa`, `filing-retrieval`, `llm-evaluation`). Verify that `openspec list --specs` shows six specs and `openspec validate --specs` passes.
 - [ ] 1.2 In `eval/filing_qa.jsonl`, set `reviewed` to `"edited by Claude Code; checked by the owner"`. In `eval/hand_scores.jsonl`, set `scored_by` to `"Claude Code with the judge rubric; checked by the owner"`. Replace the sentence "The hand scores were made by the assistant … to be confirmed by the author" in design.md 7.2. Verify with `grep -r "owner check pending" eval docs`, which must return nothing.
 
 ## 2. Content-only evaluation-set hash
 
-- [ ] 2.1 Change `rag/evalset.py` `eval_set_sha` to hash only `id`, `ticker`, `question`, `doc_id`, `evidence` and `reference_answer` (design Decision 8). Log `eval_set_hash_version` `content-v1` in `log_run`. Add a test that editing `reviewed` keeps the hash and editing `question` changes it. Verify that `make test` passes.
+- [x] 2.1 Change `rag/evalset.py` `eval_set_sha` to hash only `id`, `ticker`, `question`, `doc_id`, `evidence` and `reference_answer` (design Decision 8). Log `eval_set_hash_version` `content-v1` in `log_run`. Add a test that editing `reviewed` keeps the hash and editing `question` changes it. Verify that `make test` passes.
 
 ## 3. Answer checks shared by Q&A, explanation and evaluation
 
-- [ ] 3.1 Create `rag/answer_checks.py` with `cited_ids`, `is_refusal`, `longest_shared_run` and `check_answer` (design Decision 2). Move the `CHUNK_ID` regex there from `explain.py`. Add tests for:
+- [x] 3.1 Create `rag/answer_checks.py` with `cited_ids`, `is_refusal`, `longest_shared_run` and `check_answer` (design Decision 2). Move the `CHUNK_ID` regex there from `explain.py`. Add tests for:
   - ids cited inside the `Sources:` line and inline;
   - an unknown id;
   - the exact refusal sentence, with surrounding whitespace, versus a longer reply that contains it;
@@ -19,11 +19,11 @@
   - that `answer_rag.md` contains the refusal sentence.
 
   Verify that `make test` passes.
-- [ ] 3.2 Use `check_answer` in `qa.py` `answer_from_hits` and `answer_without_retrieval` (return `cited`, `cited_unknown`, `refusal`), print them in `make ask`, and switch `explain.py` to the shared function. Verify that `make test` passes and that `make ask TICKER=JNJ QUESTION="..."` prints the cited and unknown ids. This costs 1 LLM call.
+- [x] 3.2 Use `check_answer` in `qa.py` `answer_from_hits` and `answer_without_retrieval` (return `cited`, `cited_unknown`, `refusal`), print them in `make ask`, and switch `explain.py` to the shared function. Verify that `make test` passes and that `make ask TICKER=JNJ QUESTION="..."` prints the cited and unknown ids. This costs 1 LLM call.
 
 ## 4. Reference isolation
 
-- [ ] 4.1 Add tests (design Decision 4):
+- [x] 4.1 Add tests (design Decision 4):
   - render `answer_rag` (with chunks of a different company) and `answer_no_retrieval` for every record of `eval/filing_qa.jsonl`, and assert that neither the reference answer nor the evidence occurs in the prompt;
   - assert that the answer templates use only the placeholders `ticker`, `question` and `context`.
 

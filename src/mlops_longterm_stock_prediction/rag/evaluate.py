@@ -10,6 +10,7 @@ import pandas as pd
 from mlops_longterm_stock_prediction.rag.config import load_rag_config
 from mlops_longterm_stock_prediction.rag.evalset import (
     EVAL_SET,
+    EVAL_SET_HASH_VERSION,
     document_texts,
     eval_set_sha,
     load_eval_set,
@@ -206,6 +207,7 @@ def log_run(mode, k, config, chunks, metrics, rows, prompts, model_ids):
             **run_params(config, chunks),
             "top_k": k if k else "none",
             "eval_set_sha": eval_set_sha()[:12],
+            "eval_set_hash_version": EVAL_SET_HASH_VERSION,
             "eval_set_records": len(rows),
         }
         if mode != "retrieval":

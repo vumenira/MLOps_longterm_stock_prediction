@@ -3,6 +3,8 @@ from importlib.resources import files
 from pathlib import Path
 from string import Template
 
+REFUSAL = "The filing excerpts do not cover this."
+
 PROMPTS = (
     "answer_no_retrieval",
     "answer_rag",

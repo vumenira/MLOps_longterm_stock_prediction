@@ -1,10 +1,10 @@
 import argparse
 import json
-import re
 from pathlib import Path
 
 import mlflow
 
+from mlops_longterm_stock_prediction.rag.answer_checks import check_answer
 from mlops_longterm_stock_prediction.rag.config import load_rag_config
 from mlops_longterm_stock_prediction.rag.embedding import embed
 from mlops_longterm_stock_prediction.rag.index import download_snapshot
@@ -23,7 +23,6 @@ RISK_QUERY = (
     "the most significant risks that could cause the stock price and results to "
     "differ materially from expectations"
 )
-CHUNK_ID = re.compile(r"\[([A-Z]+-\d{4}-[0-9A-Z]+-\d{3})\]")
 
 
 def format_quantiles(quantiles: dict) -> str:
@@ -51,13 +50,13 @@ def explain(client, retriever: Retriever, forecast: dict, config: dict, k: int) 
         context=format_context(hits),
     )
     response = chat(client, prompt, config["llm"]["answer_model"], config["llm"])
-    given = set(hits["chunk_id"])
-    cited = set(CHUNK_ID.findall(response.text))
+    given = sorted(set(hits["chunk_id"]))
+    checks = check_answer(response.text, given)
     return {
         "explanation": response.text,
-        "chunk_ids": sorted(given),
-        "cited": sorted(cited),
-        "cited_unknown": sorted(cited - given),
+        "chunk_ids": given,
+        "cited": checks["cited"],
+        "cited_unknown": checks["cited_unknown"],
         "quantiles_repeated": quantiles_repeated(response.text, forecast["quantiles"]),
         "response": response,
         "prompt": prompt,
