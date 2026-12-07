@@ -71,3 +71,20 @@ def test_metrics_count_requests_by_path_and_status(monkeypatch):
     assert 'http_requests_total{path="other",status="404"} 1.0' in text
     assert 'git_commit="abc123"' in text
     assert "http_request_duration_seconds_bucket" in text
+
+
+def test_foreign_details_attribute_does_not_break_the_ready_body():
+    class SdkError(RuntimeError):
+        def __init__(self, message):
+            super().__init__(message)
+            self.details = [object()]
+
+    def load():
+        raise SdkError("Schema 'stocks.nowhere' does not exist.")
+
+    app = create_service("test", load, retry_seconds=60)
+    with TestClient(app) as client:
+        app.state.readiness.wait(0.2)
+        response = client.get("/health/ready")
+    assert response.status_code == 503
+    assert "stocks.nowhere" in response.json()["reason"]

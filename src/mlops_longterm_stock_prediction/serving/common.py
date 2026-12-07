@@ -57,7 +57,9 @@ class Readiness:
 
     def set_failed(self, error: Exception) -> None:
         self.reason = f"{type(error).__name__}: {error}"
-        self.details = getattr(error, "details", {})
+        # Only LoadError details: other exceptions (e.g. DatabricksError) have a
+        # `details` attribute that is not JSON.
+        self.details = error.details if isinstance(error, LoadError) else {}
 
     def wait(self, timeout: float) -> bool:
         return self._ready.wait(timeout)
