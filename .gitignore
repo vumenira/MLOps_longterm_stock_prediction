@@ -19,3 +19,7 @@ data_sample/
 
 # local secrets
 .env
+
+# local MLflow store created by runs without a tracking URI
+mlflow.db
+mlruns/
