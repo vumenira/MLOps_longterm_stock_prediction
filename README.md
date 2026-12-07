@@ -333,17 +333,33 @@ make down    # deletes the namespace stocks; `minikube delete` removes the clust
 
 **Measured on 2026-12-07** after `minikube delete`, from a clean clone: `make up` finished in **8 min 25 s** and ended with a successful `/predict` and `/ask`. The slowest steps: building the two images, 370 s (on a connection of about 1 MB/s, mostly CPU-only PyTorch and the Python wheels); waiting for the rollouts, 101 s (MLflow start, the registry mirror, the index download); `minikube start`, 26 s (its base image was already cached). On an existing cluster with the image layers cached, a code change rebuilds in about 30 s.
 
+The whole system running, serving and monitoring (2026-12-07, after the drift demo; `Completed` pods are the last two drift-monitor runs):
+
 ```
 $ kubectl -n stocks get pods,svc
-NAME                              READY   STATUS    RESTARTS   AGE
-pod/llm-service-76b46dcbc-g9fbc   1/1     Running   0          101s
-pod/ml-service-796476cdb9-db9g2   1/1     Running   0          101s
-pod/mlflow-6bbbdc7c66-7xjzd       1/1     Running   0          101s
+NAME                                READY   STATUS      RESTARTS   AGE
+pod/alertmanager-694bb4bb56-6jzgd   1/1     Running     0          90m
+pod/drift-monitor-29944480-tbrjd    0/1     Completed   0          10m
+pod/drift-monitor-29944490-rvkbj    0/1     Completed   0          48s
+pod/grafana-77868c945d-gq79j        1/1     Running     0          3h23m
+pod/llm-service-85fcdcc9cc-txfdn    1/1     Running     0          90m
+pod/ml-service-5d5cfdc48d-6p7j2     1/1     Running     0          90m
+pod/mlflow-6bbbdc7c66-z6tcq         1/1     Running     0          6h39m
+pod/prometheus-7596b59f84-l4mf7     1/1     Running     0          3h23m
+pod/pushgateway-6db5f9d84d-544pp    1/1     Running     0          5h13m
 
-NAME                  TYPE        CLUSTER-IP       EXTERNAL-IP   PORT(S)    AGE
-service/llm-service   ClusterIP   10.110.107.244   <none>        8000/TCP   101s
-service/ml-service    ClusterIP   10.107.179.191   <none>        8000/TCP   101s
-service/mlflow        ClusterIP   10.100.151.1     <none>        5000/TCP   101s
+NAME                   TYPE        CLUSTER-IP       EXTERNAL-IP   PORT(S)    AGE
+service/alertmanager   ClusterIP   10.110.28.223    <none>        9093/TCP   5h13m
+service/grafana        ClusterIP   10.111.178.236   <none>        3000/TCP   5h13m
+service/llm-service    ClusterIP   10.104.179.7     <none>        8000/TCP   6h39m
+service/ml-service     ClusterIP   10.111.106.31    <none>        8000/TCP   6h39m
+service/mlflow         ClusterIP   10.99.155.187    <none>        5000/TCP   6h39m
+service/prometheus     ClusterIP   10.98.51.77      <none>        9090/TCP   5h13m
+service/pushgateway    ClusterIP   10.107.166.51    <none>        9091/TCP   5h13m
+
+$ kubectl -n stocks get cronjob
+NAME            SCHEDULE       TIMEZONE   SUSPEND   ACTIVE   LAST SCHEDULE   AGE
+drift-monitor   */10 * * * *   <none>     False     0        48s             5h13m
 ```
 
 To call the services yourself:
