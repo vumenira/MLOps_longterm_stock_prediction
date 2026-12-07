@@ -1,4 +1,4 @@
-.PHONY: setup lint format-check test deploy ingest train promote reproduce index explain ask eval questions images up smoke bench down
+.PHONY: setup lint format-check test deploy ingest train promote reproduce index explain ask eval questions images up smoke bench down export-monitoring calibrate replay monitor
 
 setup:
 	uv sync
@@ -42,6 +42,15 @@ questions:
 eval:
 	HF_HUB_DISABLE_XET=1 uv run --group rag python -m mlops_longterm_stock_prediction.rag.evaluate $(MODE) $(if $(K),--k $(K)) $(if $(RUN_ID),--run-id $(RUN_ID)) $(if $(HAND_SCORES),--hand-scores $(HAND_SCORES)) $(if $(CHUNK_WORDS),--chunk-words $(CHUNK_WORDS))
 
+export-monitoring:
+	uv run python -m scripts.export_monitoring
+
+calibrate:
+	uv run --group monitoring python -m scripts.calibrate_threshold
+
+replay:
+	uv run python -m scripts.replay --batch $(BATCH) $(if $(ROWS),--rows $(ROWS))
+
 TAG := $(shell git rev-parse --short=12 HEAD)
 
 images:
@@ -50,6 +59,7 @@ images:
 		git status --short --untracked-files=no; exit 1; }
 	minikube image build -t ml-service:$(TAG) -f deploy/ml.Dockerfile --build-opt=build-arg=GIT_COMMIT=$(TAG) .
 	minikube image build -t llm-service:$(TAG) -f deploy/llm.Dockerfile --build-opt=build-arg=GIT_COMMIT=$(TAG) .
+	minikube image build -t drift-monitor:$(TAG) -f deploy/monitor.Dockerfile --build-opt=build-arg=GIT_COMMIT=$(TAG) .
 
 up:
 	scripts/cluster.sh up
@@ -59,6 +69,9 @@ smoke:
 
 bench:
 	scripts/cluster.sh bench
+
+monitor:
+	scripts/cluster.sh monitor
 
 down:
 	scripts/cluster.sh down

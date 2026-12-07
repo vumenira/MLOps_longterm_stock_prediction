@@ -1,5 +1,10 @@
+import json
+import logging
 import os
-from datetime import date
+import threading
+import uuid
+from datetime import UTC, date, datetime
+from pathlib import Path
 
 import mlflow
 import numpy as np
@@ -18,6 +23,8 @@ from mlops_longterm_stock_prediction.serving.common import (
     create_service,
     not_ready_response,
 )
+
+log = logging.getLogger("serving")
 
 DEFAULT_MODEL_NAME = "excess_return_quantiles"
 DEFAULT_ALIAS = "champion"
@@ -60,6 +67,52 @@ def check_quantiles(predictions: pd.DataFrame) -> None:
         raise ValueError("quantiles are not ordered")
 
 
+class RequestLog:
+    """Appends one JSON line per served row to <dir>/YYYY-MM-DD.jsonl: the current
+    window of the drift job. A failed write is counted, never raised, so the
+    analyst still gets the forecast."""
+
+    def __init__(self, directory: str | None, written: Counter, errors: Counter):
+        self.directory = Path(directory) if directory else None
+        self.written, self.errors = written, errors
+        self.lock = threading.Lock()
+
+    def append(self, rows: list[Row], predictions: list[dict], model: dict) -> None:
+        if self.directory is None:
+            return
+        try:
+            self._write(rows, predictions, model)
+        except Exception as error:  # noqa: BLE001 - the forecast is still returned
+            self.errors.inc(len(rows))
+            log.warning("request log write failed for %d rows: %s", len(rows), error)
+            return
+        self.written.inc(len(rows))
+
+    def _write(self, rows: list[Row], predictions: list[dict], model: dict) -> None:
+        now = datetime.now(UTC)
+        request_id = uuid.uuid4().hex
+        lines = "".join(
+            json.dumps(
+                {
+                    "time": now.isoformat(),
+                    "request_id": request_id,
+                    "ticker": row.ticker,
+                    "as_of": row.as_of.isoformat(),
+                    **row.features.model_dump(),
+                    **quantiles,
+                    "model_version": model.get("version"),
+                    "uc_version": model.get("uc_version"),
+                }
+            )
+            + "\n"
+            for row, quantiles in zip(rows, predictions, strict=True)
+        )
+        with self.lock:
+            self.directory.mkdir(parents=True, exist_ok=True)
+            with (self.directory / f"{now:%Y-%m-%d}.jsonl").open("a") as handle:
+                handle.write(lines)
+
+
 def load_model(name: str, alias: str) -> tuple[dict, dict]:
     client = mlflow.MlflowClient()
     try:
@@ -94,9 +147,11 @@ def create_app(
     model_name: str | None = None,
     alias: str | None = None,
     retry_seconds: float = RETRY_SECONDS,
+    request_log_dir: str | None = None,
 ):
     model_name = model_name or os.environ.get("MODEL_NAME", DEFAULT_MODEL_NAME)
     alias = alias or os.environ.get("SERVING_ALIAS", DEFAULT_ALIAS)
+    request_log_dir = request_log_dir or os.environ.get("REQUEST_LOG_DIR")
 
     # The gauge is created after the app, but the loader thread only starts
     # with the app's lifespan, so it is defined by the time load() runs.
@@ -125,6 +180,22 @@ def create_app(
         ["name", "alias", "version", "uc_version"],
         registry=registry,
     )
+    rows_served = Counter(
+        "ml_predict_rows_total", "Rows returned by /predict", registry=registry
+    )
+    request_log = RequestLog(
+        request_log_dir,
+        Counter(
+            "request_log_rows_written_total",
+            "Rows appended to the request log",
+            registry=registry,
+        ),
+        Counter(
+            "request_log_errors_total",
+            "Rows that could not be written to the request log",
+            registry=registry,
+        ),
+    )
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request: Request, error: RequestValidationError):
@@ -145,13 +216,14 @@ def create_app(
             return JSONResponse(
                 {"detail": f"prediction failed: {error}"}, status_code=500
             )
+        records = predictions.to_dict("records")
+        rows_served.inc(len(records))
+        request_log.append(request.rows, records, state.info["model"])
         return {
             "model": state.info["model"],
             "predictions": [
                 {"ticker": row.ticker, "as_of": row.as_of.isoformat(), **quantiles}
-                for row, quantiles in zip(
-                    request.rows, predictions.to_dict("records"), strict=True
-                )
+                for row, quantiles in zip(request.rows, records, strict=True)
             ],
         }
 

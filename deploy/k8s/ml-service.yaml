@@ -15,6 +15,7 @@ spec:
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
+        fsGroup: 1000
       initContainers:
         # Copies the Unity Catalog version with SERVING_ALIAS into the in-cluster registry.
         - name: registry-sync
@@ -35,6 +36,10 @@ spec:
             - containerPort: 8000
           envFrom:
             - configMapRef: {name: serving-config}
+          env:
+            # Every served row, the drift job's current window (monitoring/).
+            - name: REQUEST_LOG_DIR
+              value: /data/requests
           readinessProbe:
             httpGet: {path: /health/ready, port: 8000}
             periodSeconds: 5
@@ -47,6 +52,13 @@ spec:
           resources:
             requests: {memory: 256Mi, cpu: 100m}
             limits: {memory: 512Mi}
+          volumeMounts:
+            - name: request-log
+              mountPath: /data/requests
+      volumes:
+        - name: request-log
+          persistentVolumeClaim:
+            claimName: request-log
 ---
 apiVersion: v1
 kind: Service
