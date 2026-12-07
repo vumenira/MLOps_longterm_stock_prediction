@@ -2,9 +2,9 @@
 
 ## 1. Spike: the laptop and the credentials
 
-- [ ] 1.1 Install Minikube 1.33.1 and start Docker Desktop with at least 6 GB for containers, then run `minikube start --memory 4096 --cpus 2 --kubernetes-version v1.30.0`. Verify that `kubectl get nodes` shows one Ready node. Record the versions in design.md 6.2.
-- [ ] 1.2 Create a personal access token with `databricks tokens create --lifetime-seconds 2592000 --comment minikube`. From a throwaway pod with `DATABRICKS_HOST` and `DATABRICKS_TOKEN`, list the model version for `champion` and download one Files API path. Verify both succeed, and record in design.md 6.4 whether Free Edition allows tokens and for how long; if not, apply the fallback of design Risks.
-- [ ] 1.3 Run `ghcr.io/mlflow/mlflow:v3.18.0` in Minikube with the server flags of design Decision 3. Verify that `curl http://mlflow:5000/health` from another pod returns OK, or that the patch image fixes an exit 132.
+- [x] 1.1 Install Minikube 1.33.1 and start Docker Desktop with at least 6 GB for containers, then run `minikube start --memory 4096 --cpus 2 --kubernetes-version v1.30.0`. Verify that `kubectl get nodes` shows one Ready node. Record the versions in design.md 6.2.
+- [x] 1.2 Create a personal access token with `databricks tokens create --lifetime-seconds 2592000 --comment minikube`. From a throwaway pod with `DATABRICKS_HOST` and `DATABRICKS_TOKEN`, list the model version for `champion` and download one Files API path. Verify both succeed, and record in design.md 6.4 whether Free Edition allows tokens and for how long; if not, apply the fallback of design Risks.
+- [x] 1.3 Run `ghcr.io/mlflow/mlflow:v3.18.0` in Minikube with the server flags of design Decision 3. Verify that `curl http://mlflow:5000/health` from another pod returns OK, or that the patch image fixes an exit 132.
 
 ## 2. Service code
 
@@ -26,7 +26,7 @@
 
 ## 3. Images
 
-- [ ] 3.1 Write `deploy/ml.Dockerfile` and `deploy/llm.Dockerfile` (design Decision 7): CPU torch first in the LLM image, MiniLM fetched at build, `GIT_COMMIT` passed as a build argument and label. Add `make images`, which refuses a dirty tree and tags with `git rev-parse --short=12 HEAD`. Verify that `minikube image ls` shows both tags equal to the commit, and record the image sizes.
+- [x] 3.1 Write `deploy/ml.Dockerfile` and `deploy/llm.Dockerfile` (design Decision 7): CPU torch first in the LLM image, MiniLM fetched at build, `GIT_COMMIT` passed as a build argument and label. Add `make images`, which refuses a dirty tree and tags with `git rev-parse --short=12 HEAD`. Verify that `minikube image ls` shows both tags equal to the commit, and record the image sizes.
 
 ## 4. Kubernetes manifests
 
@@ -42,29 +42,29 @@
 
 ## 5. One command
 
-- [ ] 5.1 Add `make up`, `make smoke` and `make down` (design Decision 11), with a helper script in `scripts/`, that print the elapsed time. Verify on a fresh `minikube delete` and a clean clone in a temporary directory that `make up` ends with a successful `/predict` and `/ask`. Record the time and the three slowest steps.
+- [x] 5.1 Add `make up`, `make smoke` and `make down` (design Decision 11), with a helper script in `scripts/`, that print the elapsed time. Verify on a fresh `minikube delete` and a clean clone in a temporary directory that `make up` ends with a successful `/predict` and `/ask`. Record the time and the three slowest steps.
 
 ## 6. Proofs
 
-- [ ] 6.1 Missing-model case: set `SERVING_ALIAS=missing` and restart. Verify, and keep the output for the README:
+- [x] 6.1 Missing-model case: set `SERVING_ALIAS=missing` and restart. Verify, and keep the output for the README:
   - `/health/ready` returns 503;
   - `kubectl get pods` shows `0/1` ready;
   - `kubectl get endpoints ml-service` is empty;
   - a request through the Service fails.
 
   Then restore the alias. Do the same for the LLM service with a wrong snapshot path.
-- [ ] 6.2 Promotion without a rebuild:
+- [x] 6.2 Promotion without a rebuild:
   1. `make promote VERSION=10 REASON="Lab 4 alias demo"`;
   2. `kubectl rollout restart deployment/ml-service`;
   3. `/predict` reports `uc_version` 10 with the same image tag (`kubectl get deploy -o jsonpath` shows an unchanged image);
   4. promote back to 9 and restart.
 
   Verify that the outputs are kept for the README.
-- [ ] 6.3 Run `scripts/bench_serving.py` (300 `/predict`, 20 `/ask`, about 0.25 DBU) and `kubectl top pods`. Verify that p50, p95 and memory are recorded for design.md 6.3 and 7.3.
+- [x] 6.3 Run `scripts/bench_serving.py` (300 `/predict`, 20 `/ask`, about 0.25 DBU) and `kubectl top pods`. Verify that p50, p95 and memory are recorded for design.md 6.3 and 7.3.
 
 ## 7. Documentation
 
-- [ ] 7.1 Update design.md:
+- [x] 7.1 Update design.md:
   - 6.1: replace the deployment diagram and the platform paragraph with the real cluster topology (Appendix 3 template with our names);
   - 6.2: the serving rows and versions;
   - 6.3: measured serving latency;

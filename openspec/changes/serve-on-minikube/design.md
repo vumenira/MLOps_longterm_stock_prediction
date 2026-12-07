@@ -52,8 +52,9 @@ deploy/
 **3. The tracking server in the cluster.**
 - Image `ghcr.io/mlflow/mlflow:v3.18.0`, the same version as the client in `uv.lock`, to avoid client-server mismatches. The course pins 3.16.1; the difference is recorded.
 - `mlflow server --workers 1 --backend-store-uri sqlite:////mlflow/mlflow.db --serve-artifacts --artifacts-destination /mlflow/artifacts --allowed-hosts '*' --host 0.0.0.0`.
-- A PersistentVolumeClaim of 1 Gi (Minikube's default storage class); memory limit 512 Mi.
+- A PersistentVolumeClaim of 1 Gi (Minikube's default storage class); memory limit 768 Mi (512 Mi planned; see Decision 10).
 - If the pod exits with code 132, `deploy/mlflow.Dockerfile` adds `cryptography==46.0.5`, built with `minikube image build`.
+- Revised during apply (2026-12-07): no exit 132 on arm64, so no patch image. With a memory limit, the server's job runner (about ten consumer processes of 120 MB) was OOM-killed even at 1.5 Gi; the Deployment sets `MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false`.
 - Alternative: PostgreSQL + MinIO as in the course stack. Rejected, because two more pods in 4 GB add nothing to what Lab 4 grades.
 
 **4. Registry mirror as an init container of the ML Deployment.**
@@ -135,11 +136,11 @@ The images:
 
 | Component | Requests | Limits |
 | --- | --- | --- |
-| MLflow | 256 Mi | 512 Mi |
+| MLflow | 384 Mi | 768 Mi (revised during apply: measured 495 Mi at start) |
 | ML service | 256 Mi | 512 Mi |
 | LLM service | 768 Mi | 1.2 Gi |
 
-Together with the Kubernetes system pods (about 600 Mi), this leaves about 1.5 Gi of the 4 GB for the monitoring stack of `monitor-drift`.
+Together with the Kubernetes system pods (about 600 Mi), this leaves about 1.2 Gi of the 4 GB for the monitoring stack of `monitor-drift`.
 
 **11. `make up` and its timing.** It runs, in order, each step failing fast:
 1. `minikube start --memory 4096 --cpus 2 --kubernetes-version v1.30.0` if not running;

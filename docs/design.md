@@ -30,7 +30,7 @@ The optimization metric is pinball loss (the one to minimize); coverage, latency
 
 ### Functional
 
-- **Inputs:** a ticker (or the list of all tickers) and an as-of date, defaulting to the latest. The online endpoint also accepts a full feature vector instead of a ticker. This makes the endpoint usable by an agent (Lab 5) and lets the drift test in Lab 4 send shifted rows through it.
+- **Inputs:** a ticker (or the list of all tickers) and an as-of date, defaulting to the latest. Online (Lab 4), the request carries the full feature vector of each ticker and date (6.1). This makes the service usable by an agent (Lab 5) and lets the drift test send shifted rows through it.
 - **Outputs:** five quantiles of the 6-month excess return, the derived P(outperform), the model version, the data version, and the top-3 SHAP feature contributions.
 - **Who calls:** the analyst's dashboard or notebook over HTTP (online), and the daily batch job that writes predictions for the full universe to the Delta table `gold.predictions` (batch).
 - **What is returned:** JSON for online requests; a table of predictions with timestamps for batch.
@@ -45,7 +45,7 @@ The optimization metric is pinball loss (the one to minimize); coverage, latency
 | Reproducibility | Every prediction is traceable to a git commit, a data version (the Delta version of the feature table it was built from) and a model version in the Unity Catalog registry. A clean clone reproduces the local environment with `make setup` and the Databricks jobs with `databricks bundle deploy`. |
 | Adaptability (new data and new models) | New daily prices and filings are ingested incrementally; a retrain is triggered by coverage or drift thresholds (section 5.5) and at least once every 3 months. A new model is promoted only after beating the champion on the same holdout. |
 | Observability without ground truth | Labels arrive 6 months late, so for 6 months only label-free signals are available: feature drift, prediction-distribution drift, interval width, share of quantile crossings, pipeline freshness. Coverage is computed only on matured predictions. |
-| Cost and resource ceilings | 0 USD: Databricks Free Edition (serverless, no GPU, daily fair-usage quota). The laptop runs only the secondary Minikube copy (4 GB). A paid-tier estimate is in section 6.7 and should stay under about 300 USD per month (**Assumption**). |
+| Cost and resource ceilings | 0 USD: Databricks Free Edition (serverless, no GPU, daily fair-usage quota). The laptop runs the online serving on Minikube (4 GB, Lab 4). A paid-tier estimate is in section 6.7 and should stay under about 300 USD per month (**Assumption**). |
 
 ### In scope
 
@@ -169,7 +169,7 @@ Price / book from Lab 1 was dropped: the tags pulled do not include shares outst
 
 ### 6.1 High-level design
 
-**Platform decision (Lab 2).** The whole system runs on **Databricks Free Edition**: data, training, the registry, batch and online serving, and monitoring. Online predictions come from a Databricks Model Serving endpoint. In addition, for learning (Lab 4), the same model is served by a **Docker container on Minikube**, which loads it from the Databricks registry by the same alias. This copy is a secondary deployment, and the system does not depend on it. All code lives in git. All Databricks jobs are defined as code in a Databricks Asset Bundle (`databricks.yml`) and deployed with `databricks bundle deploy`. The business logic in `src/` is plain Python (pandas, LightGBM) and does not depend on the platform, so it can be tested locally and in CI. Why: one person cannot operate the ~8 self-hosted services of the course reference stack, while Databricks provides storage, versioning, orchestration, tracking, the registry and lineage as one integrated platform. The rejected alternatives are listed in 7.1. A spike on 2026-11-16 confirmed that serverless compute on Free Edition can reach `query1.finance.yahoo.com` and `data.sec.gov`, and that `lightgbm` and `yfinance` install from PyPI.
+**Platform decision (Lab 2, revised for serving in Lab 4).** Data, training, the source model registry, batch jobs and the LLM run on **Databricks Free Edition**. **Online serving runs on Minikube** on the laptop: the forecast service, the filing Q&A service and an MLflow tracking server, in the namespace `stocks` (Deployment diagram below). The forecast service loads its model by alias from the in-cluster registry, which mirrors the Unity Catalog version carrying that alias every time the service starts. Unity Catalog stays the only place where an alias is moved (`make promote`). The Databricks Model Serving endpoint planned until Lab 3 was rejected (7.1): it would count against the daily quota that ingestion, training and the LLM calls already share. All code lives in git. All Databricks jobs are defined as code in a Databricks Asset Bundle (`databricks.yml`) and deployed with `databricks bundle deploy`. The business logic in `src/` is plain Python (pandas, LightGBM) and does not depend on the platform, so it can be tested locally and in CI. Why: one person cannot operate the ~8 self-hosted services of the course reference stack, while Databricks provides storage, versioning, orchestration, tracking, the registry and lineage as one integrated platform. The rejected alternatives are listed in 7.1. A spike on 2026-11-16 confirmed that serverless compute on Free Edition can reach `query1.finance.yahoo.com` and `data.sec.gov`, and that `lightgbm` and `yfinance` install from PyPI.
 
 All three diagrams use the component names from section 6.2.
 
@@ -214,12 +214,11 @@ flowchart TB
         TRN["train job: momentum baseline + LightGBM quantiles,<br/>purged time split, MLflow tracking"]
         REG["Unity Catalog model registry<br/>gold.excess_return_quantiles<br/>aliases champion / challenger"]
         BT["Batch scoring job, daily (Lab 4)<br/>gold.predictions"]
-        RT["Model Serving endpoint (CPU, Lab 4)<br/>serves champion, online requests"]
         MON["Monitoring job (Lab 4): Evidently drift, interval width,<br/>coverage on matured labels -> Delta, AI/BI dashboard,<br/>SQL alert by email"]
     end
-    subgraph K8S["Minikube: secondary copy for learning (Lab 4)"]
-        K8["FastAPI in Docker<br/>loads champion by alias"]
-        PRM["Prometheus + Grafana<br/>latency, errors, requests"]
+    subgraph K8S["Minikube: online serving (Lab 4)"]
+        K8["ml-service (FastAPI)<br/>champion from the in-cluster MLflow"]
+        PRM["Prometheus + Grafana (monitor-drift)<br/>latency, errors, requests"]
     end
     CON["Consumer: portfolio analyst"]
 
@@ -229,13 +228,12 @@ flowchart TB
     FT -- "TRAINING PATH (fixed Delta version)" --> TRN
     TRN -- "register with data_version + git_commit" --> REG
     REG -- "by alias" --> BT
-    REG -- "by alias" --> RT
-    REG -. "by alias (token in a K8s Secret)" .-> K8
-    FT -- "SERVING PATH (latest row per ticker)" --> RT
+    REG -. "mirror by alias (init container, token in a K8s Secret)" .-> K8
+    FT -- "SERVING PATH (the client sends the latest row per ticker)" --> K8
     FT --> BT
     BT --> CON
-    RT --> CON
-    RT -- "request log: features, prediction" --> MON
+    K8 --> CON
+    K8 -- "request log: features, prediction" --> MON
     BT -- "predictions" --> MON
     K8 -- "/metrics" --> PRM
     ING -- "labels: prices 6 months later" --> MON
@@ -249,12 +247,12 @@ flowchart LR
     RUN["train job run<br/>params, metrics,<br/>data_version, git_commit"]
     EXP["MLflow experiment<br/>stock_quantiles<br/>(managed, one per workspace)"]
     REG["UC registry<br/>excess_return_quantiles<br/>version N: data_version, git_commit"]
-    SRV["Serving (Lab 4)<br/>alias champion"]
+    SRV["ml-service on Minikube (Lab 4)<br/>mirror of alias champion"]
     REP["make reproduce VERSION=N<br/>same commit, same Delta versions"]
     DELTA(("Delta tables<br/>backend: UC"))
     ART(("Model artifacts<br/>UC managed storage"))
 
-    RUN -- "log" --> EXP -- "register" --> REG -- "load by alias" --> SRV
+    RUN -- "log" --> EXP -- "register" --> REG -- "mirror by alias" --> SRV
     REG -- "tags" --> REP
     EXP --- DELTA
     EXP --- ART
@@ -264,8 +262,8 @@ Marks on the diagram:
 - The **version point** is each write of a silver or gold Delta table. The training run logs the versions it read (`data_version`), and `VERSION AS OF` reads them back. Bronze keeps the raw files of every batch.
 - The **quality gate** sits between `transform` and `load`. A failing check raises an error, which fails the job run, so a bad batch never reaches the silver tables and nothing has to be cleaned up. The test is in the README.
 - The **training path** reads a point-in-time training set from the gold feature table. The **serving path** reads the latest features per ticker. Training-serving skew can enter at this split.
-- **Assumption (decided in Lab 4):** Free Edition has no online tables, so the serving path gets features one of three ways: the request carries them, the endpoint loads a daily snapshot of the latest features, or it queries Lakebase (managed PostgreSQL, one project on Free Edition).
-- The dashed line is the secondary Minikube copy: it uses the same registry alias but is not on the critical path.
+- **Decided in Lab 4:** Free Edition has no online tables, so **the request carries the features**: the 13 `FEATURES` of one ticker and date, which the analyst's client or a replay script reads from `gold.features`. Rejected: a SQL warehouse query per request (quota and latency), a daily snapshot inside the pod (one more refresh job), and Lakebase (one more service for a lookup the client can do).
+- The dashed line is the registry mirror: an init container of the forecast service copies the Unity Catalog version with the alias into the cluster's MLflow, with its lineage tags and the source version (`uc_version`).
 
 #### Retrieval pipeline (Lab 3)
 
@@ -315,28 +313,54 @@ One parameter, four values, one table (7.2).
 
 #### Deployment
 
+Topology on the laptop (Lab 4). Every object is in [deploy/k8s/](../deploy/k8s/) (kustomize), and `make up` creates it.
+
 ```mermaid
 flowchart TB
     subgraph GIT["GitHub repository"]
-        SRC["src/ (plain Python), databricks.yml (Asset Bundle),<br/>serving/ (Dockerfile, K8s manifests), CI lint"]
+        SRC["src/ (plain Python), databricks.yml (Asset Bundle),<br/>deploy/ (Dockerfiles, kustomize manifests), CI"]
     end
-    subgraph DBX["Databricks Free Edition (serverless only)"]
+    subgraph DBX["Databricks Free Edition"]
         direction LR
-        VOL["UC Volumes + Delta tables<br/>bronze / silver / gold"]
-        JOBS["Lakeflow Jobs<br/>ingest, features, train, score, monitor"]
-        MLF["Managed MLflow<br/>+ Unity Catalog registry"]
-        SRV["Model Serving endpoint (CPU)"]
-        VS["Foundation Model APIs (Lab 3)<br/>build_index job, filing chunk tables"]
+        UC["Unity Catalog registry<br/>excess_return_quantiles@champion"]
+        VOL["UC Volume gold.rag<br/>chunks.parquet (index snapshot)"]
+        FM["Foundation Model APIs<br/>Llama 3.3 70B"]
+        JOBS["Lakeflow Jobs, managed MLflow,<br/>Delta tables"]
     end
-    subgraph LAP["Laptop: Minikube, secondary copy for learning (Lab 4)"]
-        direction LR
-        SVC["Model service pod<br/>FastAPI + LightGBM"]
-        PG["Prometheus + Grafana"]
+    subgraph MK["Laptop: Minikube 1.33.1 (Kubernetes 1.30, 4 GB, 2 CPUs), namespace stocks"]
+        direction TB
+        IMG[("Minikube image store<br/>ml-service:&lt;commit&gt;, llm-service:&lt;commit&gt;")]
+        SEC["Secret databricks<br/>DATABRICKS_HOST, DATABRICKS_TOKEN"]
+        CFG["ConfigMaps serving-config<br/>and rag-config (rag.yml)"]
+        subgraph MLD["Deployment ml-service"]
+            SYNC["init: registry_sync"]
+            ML["ml-service :8000<br/>/predict, /health/*, /metrics"]
+        end
+        LLM["Deployment llm-service :8000<br/>/ask, /health/*, /metrics<br/>MiniLM in the image, snapshot in emptyDir"]
+        MLF["Deployment mlflow :5000<br/>MLflow 3.18 server, SQLite"]
+        PVC[("PVC mlflow-data 1 Gi")]
     end
+    USER["Analyst or script<br/>kubectl port-forward"]
+
     GIT -- "databricks bundle deploy" --> DBX
-    GIT -- "docker build (tag = commit), kubectl apply" --> LAP
-    SVC -- "load model by alias, HTTPS + token" --> MLF
+    GIT -- "make images: minikube image build, tag = commit" --> IMG
+    SYNC -- "read alias, download version (HTTPS + token)" --> UC
+    SYNC -- "log, register, set alias" --> MLF
+    ML -- "models:/excess_return_quantiles@champion" --> MLF
+    MLF --- PVC
+    LLM -- "Files API download at start" --> VOL
+    LLM -- "chat completions per /ask" --> FM
+    SEC -.-> SYNC
+    SEC -.-> LLM
+    CFG -.-> ML
+    CFG -.-> LLM
+    USER --> ML
+    USER --> LLM
 ```
+
+- **Readiness.** Each service starts HTTP at once and loads its model or index in a background thread, retrying every 15 s. `/health/live` is 200 while the process runs; `/health/ready` is 503 with the reason until the load and a self-test pass (a prediction on the model's input example, or an embedding of a fixed query). Kubernetes probes them every 5 s (readiness) and 10 s (liveness), so a missing model takes the pod out of the Service without restarting it in a loop.
+- **Promotion** is `make promote VERSION=<n>` in Unity Catalog, then `kubectl -n stocks rollout restart deployment/ml-service`. The init container mirrors the new version; the old pod serves until the new one is ready. The image does not change.
+- **The ML service holds no Databricks credential:** only its init container reads the Secret. The LLM service needs it for the snapshot and the LLM calls.
 
 ### 6.2 Infra
 
@@ -348,11 +372,11 @@ The column "This project" lists what actually runs. The course reference stack a
 | Data versioning | Delta Lake time travel (table version as the data version id) | DVC 3.67.1 + MinIO remote | S3 + DVC / Iceberg | GCS + DVC | Blob + DVC |
 | Warehouse | Delta tables, serverless SQL warehouse (2X-Small) | PostgreSQL 16 | Amazon RDS / Redshift | BigQuery | Azure Database for PostgreSQL |
 | Orchestrator | Lakeflow Jobs, defined in a Databricks Asset Bundle | Apache Airflow 3.3.1 | Amazon MWAA | Cloud Composer | Azure Data Factory |
-| Experiment tracking and model registry | Managed MLflow + Unity Catalog model registry (aliases) | MLflow 3.16.1 (PostgreSQL + MinIO) | SageMaker with MLflow | Vertex AI Experiments and Model Registry | Azure ML with MLflow |
+| Experiment tracking and model registry | Managed MLflow + Unity Catalog model registry (aliases). For serving: MLflow 3.18.0 server in the cluster (SQLite + artifacts on a 1 Gi volume), a mirror of the Unity Catalog alias | MLflow 3.16.1 (PostgreSQL + MinIO) | SageMaker with MLflow | Vertex AI Experiments and Model Registry | Azure ML with MLflow |
 | Feature store | Feature Engineering in Unity Catalog (offline, point-in-time) | Feast 0.66.0 | SageMaker Feature Store | Vertex AI Feature Store | Azure ML managed feature store |
-| Online serving | Databricks Model Serving endpoint (CPU). Secondary copy for learning: FastAPI in Docker on Minikube 1.33.1, model loaded from the UC registry | FastAPI on Minikube, with MLflow in the cluster | Amazon EKS | GKE | AKS |
+| Online serving | FastAPI in Docker on Minikube 1.33.1 (Kubernetes 1.30.0): `ml-service` (model by alias from the in-cluster MLflow) and `llm-service` (filing Q&A, LLM over HTTP) | FastAPI on Minikube, with MLflow in the cluster | Amazon EKS | GKE | AKS |
 | Model and data monitoring (Lab 4) | Evidently in a scheduled Databricks job, AI/BI dashboard, SQL alert by email | Evidently in a K8s CronJob | SageMaker Model Monitor | Vertex AI Model Monitoring | Azure ML model monitoring |
-| Service metrics (Lab 4) | Serving endpoint metrics in Databricks. Prometheus + Grafana for the Minikube copy | Prometheus + Grafana | Amazon CloudWatch | Cloud Monitoring | Azure Monitor |
+| Service metrics (Lab 4) | `/metrics` in Prometheus format on both services; Prometheus + Grafana in `monitor-drift` | Prometheus + Grafana | Amazon CloudWatch | Cloud Monitoring | Azure Monitor |
 | Vector store (Lab 3) | Delta table `gold.filing_chunks` with an embedding column, plus a Parquet snapshot in the Volume `gold.rag`; exact cosine search in numpy. No Vector Search endpoint (7.1) | pgvector 0.8.7 | OpenSearch Serverless | Vertex AI Vector Search | Azure AI Search |
 | LLM inference (Lab 3) | Databricks Foundation Model APIs (pay-per-token, OpenAI-compatible, no local GPU needed): answers by `databricks-meta-llama-3-3-70b-instruct`, judge and question generation by `databricks-qwen3-next-80b-a3b-instruct` | vLLM 0.30.0 or an API | Amazon Bedrock | Vertex AI generative AI | Azure OpenAI |
 
@@ -372,25 +396,31 @@ Spark and Kafka are **not needed**. The data is daily and small (500 tickers × 
 - Chosen: Llama 3.3 70B answers. Qwen3-Next 80B judges and generates questions, a different model family, which reduces self-preference bias. Neither is a reasoning model, so the reported tokens are the visible ones.
 - A one-off serverless run fetched the JNJ 10-K (`jnj-20251228.htm`, filed 2026-02-11, 3.7 MB) from `www.sec.gov/Archives` with the SEC User-Agent: HTTP 200 in 0.2 s. The 10-K download therefore runs inside the `build_index` job, and the laptop fallback is not needed.
 
+**Lab 4 spike (2026-12-07):**
+- Laptop: Apple Silicon, 16 GB. Docker Desktop (engine 29.10.1) with 8 GB and 8 CPUs for containers; Minikube 1.33.1 (docker driver, node runtime Docker 26.1.1) with `--memory 4096 --cpus 2 --kubernetes-version v1.30.0`; one Ready node. The installed `kubectl` is 1.36.1, outside the supported ±1 minor skew; everything used here (apply, kustomize, rollout, port-forward, top) worked, and `minikube kubectl --` gives a matching client if needed.
+- Free Edition allows personal access tokens: `databricks tokens create --lifetime-seconds 2592000` returned a 30-day token (expires 2027-01-06). From a throwaway pod with only `DATABRICKS_HOST` and `DATABRICKS_TOKEN`, the SDK resolved the version of `champion` (9) and downloaded the index snapshot (4.25 MB) through the Files API in 3.4 s.
+- `ghcr.io/mlflow/mlflow:v3.18.0` runs on arm64 without the exit 132 (no patch image needed), and `/health` answered from another pod. With a memory limit, though, its job runner (GenAI scorers and issue detection) starts about ten consumer processes of 120 MB each and was OOM-killed even at 1.5 Gi; `MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false` turns it off. The server then uses about 380–500 Mi.
+- Images built inside Minikube from the commit: `ml-service` 1.08 GB, `llm-service` 2.14 GB (CPU-only torch 2.15.0, MiniLM in the image), `mlflow` 0.99 GB. The first build of both takes 5.5 minutes on this connection (about 1 MB/s); a rebuild after a code change takes 30 s.
+
 Mitigation: everything is code in git, so `databricks bundle deploy` rebuilds the jobs in any workspace, including a reviewer's own Free Edition account. Screenshots of every required run are kept in `docs/img/`.
 
 **Managed-versus-local trade-off:**
 - Gained: no services to install, upgrade or connect, and lineage from table to model is built in.
-- Lost: control over the internals, portability (partially kept by plain-Python `src/`), and hands-on Docker and Kubernetes experience. Lab 4 regains the last one with the secondary Minikube copy.
+- Lost: control over the internals, portability (partially kept by plain-Python `src/`), and hands-on Docker and Kubernetes experience. Lab 4 regains the last one: online serving runs on Minikube.
 
 ### 6.3 Performance
 
-- **Online budget (Databricks Model Serving endpoint):** p95 < 500 ms per request, of which: feature lookup ≤ 50 ms (source decided in Lab 4, see 6.1), five quantile model predictions ≤ 20 ms, SHAP top-3 ≤ 200 ms (**Assumption**, to be measured in Lab 4; SHAP is the most expensive step), serialization and overhead the rest. Throughput: about 1 request/s (single consumer).
+- **Online budget:** p95 < 500 ms per request (**Assumption**), with about 1 request/s from a single consumer. **Measured on Minikube (2026-12-07, 7.3):** `/predict` with one row takes p50 4.4 ms and p95 5.9 ms through `kubectl port-forward`, model v9 (baseline). The features come with the request (6.1), so there is no lookup. SHAP top-3 is not served yet; the 200 ms it was budgeted fits in what is left.
 - **Batch budget:** scoring of 500 tickers in < 10 minutes, once per trading day.
 - **Batch versus online:** **batch is the primary mode.** The horizon is 6 months, features change daily, and the consumer builds a watch-list rather than making split-second decisions, so a full-universe daily score written to `gold.predictions` is enough and cheaper. The online endpoint exists for ad-hoc lookups of one ticker, including its explanation, and as the target of the Lab 4 serving work.
 
 - **LLM component (Lab 3), measured.** Over the 36 questions of the `rag_k5` run, an answer takes p50 2.1 s and p95 4.0 s, with 2,065 tokens in and 106 tokens out per request. The judge takes p50 1.1 s and p95 1.8 s. The first call of a run (a new prompt, no cached prefix) took 1.7–3.8 s. Retrieval itself (embedding the question on the laptop CPU and the dot product) takes about 6 ms (p50 over 20 queries). At k = 10, the prompt doubles (about 4,000 tokens) and p95 rose to 14.8 s, while p50 stayed at 2.1 s. Four of the 36 calls took 13.6–21.3 s. A 4,000-token prefill does not take that long, so the most likely cause is load on the shared pay-per-token endpoint; the cause was not measured. **Budget (assumption):** an analyst's question is interactive but not real-time, so p95 < 10 s is acceptable; k = 5 meets it and k = 10 did not in this run. The forecast explanation is one call of about 2,000 tokens in, about 2–4 s.
-- **Inference choice: an API (Databricks Foundation Model APIs), not self-hosted vLLM.** On this Mac, vLLM means a CPU image built locally, about 7 GB of memory, and a 0.5–1.5B model whose answers are far weaker than a 70B model's. On a GPU, it means a Colab or rented machine that a reviewer cannot rely on. With the API: no GPU and no memory on the laptop, and a 70B model at about 2 s p50. The costs accepted: the corpus leaves the laptop (acceptable, because SEC filings are public), the latency includes the network and a shared endpoint, and the provider can change the model behind a name. Every run therefore logs the model id from the response (for example `meta-llama-3.3-70b-instruct-121024`). On a paid workspace, the price is per token (6.7). Lab 4 changes only the base URL and the credential source in the configuration.
+- **Inference choice: an API (Databricks Foundation Model APIs), not self-hosted vLLM.** On this Mac, vLLM means a CPU image built locally, about 7 GB of memory, and a 0.5–1.5B model whose answers are far weaker than a 70B model's. On a GPU, it means a Colab or rented machine that a reviewer cannot rely on. With the API: no GPU and no memory on the laptop, and a 70B model at about 2 s p50. The costs accepted: the corpus leaves the laptop (acceptable, because SEC filings are public), the latency includes the network and a shared endpoint, and the provider can change the model behind a name. Every run therefore logs the model id from the response (for example `meta-llama-3.3-70b-instruct-121024`). On a paid workspace, the price is per token (6.7). In Lab 4 the same configuration runs in a pod: the base URL resolves from `DATABRICKS_HOST`, and the token comes from a Kubernetes Secret. Served `/ask` takes p50 2.20 s and p95 2.97 s over 20 requests, of which the LLM call is p50 2.16 s; retrieval and the service add about 40 ms (7.3).
 
 ### 6.4 Security
 
-- **Secrets:** none are committed. The Databricks CLI authenticates with OAuth or a personal access token stored in `~/.databrickscfg`, which is outside the repository. Jobs read secrets from a Databricks secret scope. On Minikube (Lab 4), the token for the registry becomes a Kubernetes Secret. The SEC User-Agent contact string is configuration, not a secret. It is the bundle variable `sec_user_agent`, set in the git-ignored `.databricks/bundle/dev/variable-overrides.json`, so a personal email address does not land in the repository.
-- **Access:** the workspace belongs to the author. For the defense, a reviewer can be invited as a read-only user. Unity Catalog permissions control who reads the tables and the model, and the serving endpoint requires a Databricks token.
+- **Secrets:** none are committed. The Databricks CLI authenticates with OAuth or a personal access token stored in `~/.databrickscfg`, which is outside the repository. Jobs read secrets from a Databricks secret scope. On Minikube (Lab 4), a personal access token with a 30-day lifetime (Free Edition allows them; checked 2026-12-07) is the Kubernetes Secret `databricks` (`DATABRICKS_HOST`, `DATABRICKS_TOKEN`). `make up` creates it from the environment or the git-ignored `.env`, and creates the token with `databricks tokens create` only if neither has one; CLI OAuth tokens expire after an hour, so they cannot be used in a pod. Only the registry mirror (an init container) and the filing Q&A service mount it; the forecast service does not. `.dockerignore` lets only `src/`, `pyproject.toml`, `uv.lock` and `README.md` into an image, and `git grep` finds no token in any commit. The SEC User-Agent contact string is configuration, not a secret. It is the bundle variable `sec_user_agent`, set in the git-ignored `.databricks/bundle/dev/variable-overrides.json`, so a personal email address does not land in the repository.
+- **Access:** the workspace belongs to the author. For the defense, a reviewer can be invited as a read-only user. Unity Catalog permissions control who reads the tables and the model, and the Minikube services are reached only through `kubectl port-forward` (no ingress).
 
 ### 6.5 Data privacy
 
@@ -411,21 +441,23 @@ First draft; Lab 4 makes it real.
 | Prediction distribution and interval width (10–90 spread) | Alert if the median spread moves by more than 50% versus the last 90 days | ML engineer |
 | Quantile crossing rate in raw model outputs | Alert above 5% of predictions | ML engineer |
 | Quantile coverage on matured labels | Alert if any quantile's coverage deviates by more than 5 percentage points from nominal over the last 3 months of matured predictions | ML engineer, triggers the retraining review (5.5) |
-| Latency p95, error rate, fallback rate (online: serving endpoint metrics; Prometheus for the Minikube copy) | p95 > 500 ms, errors > 1%, fallback > 0 | ML engineer |
+| Latency p95, error rate, fallback rate (Prometheus scrape of `/metrics` on Minikube) | p95 > 500 ms, errors > 1%, fallback > 0 | ML engineer |
 
 Because labels arrive after 6 months, coverage cannot be checked for new predictions for 6 months; the label-free rows above are the only early warning in that window.
 
 ### 6.7 Cost
 
-**Actual cost: 0 USD per month.** Everything runs on Databricks Free Edition, which is free for non-commercial use. The price is its limits (6.2), not money. The Minikube copy runs on the laptop.
+**Actual cost: 0 USD per month.** Everything runs on Databricks Free Edition, which is free for non-commercial use. The price is its limits (6.2), not money. Online serving runs on the laptop.
 
-**Paid estimate:** what the same system would cost on a paid Databricks workspace. **Assumption:** this is not measured yet. Lab 4 fills it in as follows: (DBUs consumed per job run and per hour of the serving endpoint, read from the job run details) × (the list price per DBU for serverless jobs and model serving) × (runs per month). The data costs nothing, because Yahoo and EDGAR are free.
+**Paid estimate:** what the same system would cost on a paid Databricks workspace. **Assumption:** this is not measured yet. Lab 4 fills it in as follows: (DBUs consumed per job run, read from the job run details) × (the list price per DBU for serverless jobs and model serving) × (runs per month). The data costs nothing, because Yahoo and EDGAR are free.
 
 **LLM component (Lab 3), measured from the runs.** The actual cost is 0 USD: pay-per-token Foundation Model APIs are free on Free Edition. The list-price equivalent uses the pay-per-token DBU rates × 0.07 USD/DBU (AWS us-east-1, checked 2026-12-04). That is 0.50 / 1.50 USD per million input / output tokens for Llama 3.3 70B and 0.15 / 1.20 USD for Qwen3-Next 80B.
 - One answer with k = 5: 2,065 tokens in and 106 out, about **0.0012 USD**. With its judge call, it costs 0.0016 USD.
 - One run of the 36 questions: 0.013 USD without retrieval, 0.041 / 0.059 / 0.106 USD with k = 3 / 5 / 10. The input tokens grow with k; the output does not.
 - The whole Lab 3 evaluation, about 300 calls: about 0.22 USD at list price.
 - Index build: one serverless job run of 2.5–4 minutes per rebuild, including installing PyTorch and downloading the 90 MB embedding model. The evaluation runs on the laptop and uses no Databricks compute.
+
+**Serving (Lab 4), measured.** Minikube runs on the laptop: **0 USD**, and no DBUs at rest. It takes 4 GB of the 16 GB; the three pods use about 1.1–1.6 Gi (7.3). Databricks is touched only to mirror a model version (registry API and cloud storage, no compute), to download the index snapshot at start-up (Files API, no compute) and for each `/ask`. One `/ask` measured 2,071 tokens in and 128 out on average (20 requests), so about **0.0012 USD** (0.018 DBU) at the list price above; the 20-request benchmark cost about 0.025 USD at list price, 0 USD actually. `/predict` costs nothing beyond the laptop. A Databricks Model Serving endpoint for the same model would bill CPU serving per hour while provisioned (7.1).
 
 For comparison, Lab 1 estimated about 500 USD per month for the self-hosted stack on AWS (MWAA alone about 300 USD). Most of that came from always-on services. Serverless compute is billed only while a job runs, and our jobs are short and run once a day, so the paid estimate is expected to be much lower.
 
@@ -436,7 +468,7 @@ For comparison, Lab 1 estimated about 500 USD per month for the self-hosted stac
 | Yahoo Finance | Upstream owner of prices | Unofficial API, no SLA. Contract: daily OHLCV + adjusted close per ticker; the pipeline's quality gate rejects a batch with missing columns or non-positive prices. Fallback source: Stooq. |
 | SEC EDGAR | Upstream owner of filings and XBRL facts | Official API, fair-use rate limit (about 10 requests/s) and a User-Agent with contact details. Schema is stable per XBRL tag; changes are caught by the quality gate. |
 | Constituents list | Upstream universe and sector table | Static CSV in the repository, refreshed manually each quarter. |
-| Portfolio analyst | Downstream consumer | HTTPS `POST` to the Databricks Model Serving endpoint (token required) and the Delta table `gold.predictions`. Response schema: ticker, as-of date, five quantiles, p_outperform, top-3 features, model version, data version, `fallback` flag. Changes to the schema are versioned (`/v1/`). |
+| Portfolio analyst | Downstream consumer | `POST /predict` on `ml-service` (Minikube, through `kubectl port-forward`) and the Delta table `gold.predictions`. Request: rows of ticker, as-of date and the 13 features; a missing feature is a 422 naming it. Response: per row the five quantiles, plus the registered model name, the in-cluster version, the Unity Catalog version it mirrors, the alias and the lineage tags. Planned: p_outperform, top-3 features. Changes to the schema are versioned (`/v1/`). Filing questions: `POST /ask` on `llm-service`. |
 | ML engineer (author) | Alert recipient | Email from a Databricks SQL alert with the alert name, the metric, its value and a link to the dashboard. |
 
 ### 6.9 Risks and uncertainties
@@ -467,7 +499,7 @@ For comparison, Lab 1 estimated about 500 USD per month for the self-hosted stac
 | **Full parametric distribution** (for example a normal or Student-t head from a neural network) | A full density | Assumes a distribution shape; returns are fat-tailed and skewed; heavier tooling | Five quantiles are distribution-free and cheap to monitor via coverage |
 | **Kafka + Spark streaming** | Real-time ingestion | Adds complexity and cost with no benefit at daily frequency | Daily batch is enough (section 6.3) |
 | **Paid data vendor** (for example Bloomberg, Refinitiv) | Point-in-time, survivorship-free data | Cost, licence, not reproducible by a reviewer | Free sources keep the repository reproducible |
-| **Self-hosted course reference stack** (MinIO, DVC, PostgreSQL, Airflow, MLflow, Feast in Docker; Minikube for serving) | Full control; runs offline; teaches every component's internals; matches the lab text one to one | About 8 services for one person to install, connect, upgrade and debug; most of the time goes to infrastructure, not to the pipeline | Databricks provides the same layers as one platform; Docker and Kubernetes are still learned through the secondary Minikube copy (6.1) |
+| **Self-hosted course reference stack** (MinIO, DVC, PostgreSQL, Airflow, MLflow, Feast in Docker; Minikube for serving) | Full control; runs offline; teaches every component's internals; matches the lab text one to one | About 8 services for one person to install, connect, upgrade and debug; most of the time goes to infrastructure, not to the pipeline | Databricks provides the same layers as one platform; Docker and Kubernetes are learned through the online serving on Minikube (6.1) |
 | **DVC for data versioning** | The course reference; Git-like workflow; storage-agnostic | A second versioning system next to Delta, with its own remote and credentials | Delta time travel versions every table write; the table version is the data version id |
 | **Benchmark `^GSPC`** (S&P 500 price index; used for versions 1–8) | The headline index; same source | No dividends, while the stocks' adjusted close includes them, so every label was about 0.9 points too high per 6 months (7.2) | Replaced by SPY, adjusted by Yahoo the same way as the stocks |
 | **Benchmark `^SP500TR`** (S&P 500 total-return index) | The official total-return series | Reinvestment computed by S&P with its own method; Yahoo's series is less used and needs a gap check | Kept as the fallback if SPY data breaks; SPY costs only its 0.09% yearly expense ratio |
@@ -476,6 +508,8 @@ For comparison, Lab 1 estimated about 500 USD per month for the self-hosted stac
 | **pgvector or Qdrant** (course reference) | Standard tools, SQL (pgvector) or a dedicated API (Qdrant) | A separate service to run and back up, outside the Databricks stack (6.1) | The Delta table is already versioned and in Unity Catalog; its version is logged on every run |
 | **Self-hosted vLLM** (course reference) | Full control, no data leaves, no per-token price | On the Mac: a locally built CPU image, about 7 GB of memory and a 0.5–1.5B model; on a GPU: a machine a reviewer cannot rely on | The API gives a 70B model at about 2 s p50 with no hardware; the corpus is public (6.3) |
 | **FMAPI embedding endpoint** (`databricks-gte-large-en`, `databricks-bge-large-en`) | No model download | Every query depends on the API and its quota; harder to compare embedding models offline | MiniLM runs on CPU in the job and on the laptop, 90 MB |
+| **Databricks Model Serving endpoint** (planned until Lab 3 as the online path) | Managed, autoscaling, token-protected HTTPS; loads the UC model directly; no mirror | Even with scale-to-zero it counts against the daily Free Edition quota that ingestion, training and the LLM calls share; Lab 4 grades services on Minikube; a cold start after scale-to-zero | Minikube serves both components at 0 DBU at rest; batch scoring into `gold.predictions` stays a Databricks job |
+| **Promoting in the cluster registry only** | No Unity Catalog call at start-up | Two places to move an alias; the `champion_reason` history would split | The mirror copies the UC alias at each start; UC stays the source of truth |
 | **Paid Databricks workspace** | No Free Edition limits (GPU, quotas, open internet, online tables) | Cost | Free Edition covers everything the labs need; revisit if a limit blocks a lab |
 
 ### 7.2 Experiment results
@@ -635,13 +669,26 @@ The Lab 3 review found the single judge score too coarse, so the answers of the 
 
 ### 7.3 Monitoring results
 
-Placeholder; Lab 4 fills this in (dashboard screenshots, an injected drift and the alert received).
+Drift monitoring is still a placeholder; the change `monitor-drift` fills it in (dashboard screenshots, an injected drift and the alert received).
+
+#### Serving benchmarks (Lab 4, 2026-12-07)
+
+Measured with `make bench` ([scripts/bench_serving.py](../scripts/bench_serving.py)) through `kubectl port-forward` on the laptop, sequential requests, after one warm-up request; images at commit `ea54faf2ad80`, model `champion` = Unity Catalog v9 (in-cluster v1).
+
+| Endpoint | Requests | p50 | p95 | Max | Notes |
+| --- | --- | --- | --- | --- | --- |
+| `/predict` (one row) | 300 | 4.4 ms | 5.9 ms | 49.8 ms | Momentum baseline; includes port-forward |
+| `/ask` (k = 5) | 20 | 2.20 s | 2.97 s | 3.35 s | LLM call p50 2.16 s; 41,421 tokens in, 2,567 out in total |
+
+The first `/ask` after deployment (the smoke request) took 13.5 s, of which most was the LLM call; the cause on the shared endpoint was not measured.
+
+Memory (`kubectl top pods`, metrics-server addon) right after the benchmark: `llm-service` 579 Mi, `mlflow` 377 Mi, `ml-service` 147 Mi; the node used 3.1 Gi of its 4 GB. Right after the first start, before any traffic, the same pods used 936 Mi, 495 Mi and 211 Mi. The MLflow limit was raised from the planned 512 Mi to 768 Mi because of that 495 Mi; the LLM service stays under its 1.2 Gi limit. Start-up: the forecast model loads and passes its self-test in 0.6 s; the filing Q&A service is ready 9.3 s after start (snapshot download, index check, MiniLM, test query); the first mirror of a model version takes about 10 s.
 
 ### 7.4 Milestones
 
 - **Lab 2:** a Databricks Asset Bundle with a Lakeflow Job (extract, validate, transform, load, build_features, quality_check) writing versioned bronze, silver and gold Delta tables; the rerun of a batch does not duplicate rows; a quality gate that fails on a broken batch; the baseline and LightGBM quantile models tracked in MLflow; a model registered in Unity Catalog with the alias `champion` and lineage tags (data version and commit); one command reproduces a registered run.
 - **Lab 3:** an LLM component that retrieves from the 10-K corpus (vectors in a Delta table, Foundation Model APIs), with an evaluation set, versioned prompts and cost / latency recorded, to answer questions about the forecasted company and explain a forecast.
-- **Lab 4:** a Databricks Model Serving endpoint loaded by alias, scheduled Evidently reports with a dashboard and an email alert, and an injected drift reaching the on-call engineer. In addition, a secondary copy of the model service in Docker on Minikube with health probes and Prometheus/Grafana, and one command to bring everything up.
+- **Lab 4:** the forecast and filing Q&A services in Docker on Minikube with health contracts, the forecast model loaded by alias from an MLflow server in the cluster that mirrors Unity Catalog, promotion without a rebuild, and `make up` to bring everything up (done, change `serve-on-minikube`). Then (change `monitor-drift`): Prometheus/Grafana, Evidently reports, and an injected drift reaching the on-call engineer.
 - **Lab 5:** an agent that calls the forecast service and the filing retriever as tools, with persisted traces and a ten-task evaluation run twice.
 
 ### 7.5 Changelog
@@ -658,3 +705,4 @@ Placeholder; Lab 4 fills this in (dashboard screenshots, an injected drift and t
 | 2026-12-03 | after Lab 2 | Benchmark changed from `^GSPC` to SPY (5.1, 5.2, 5.3 features, 7.1, 7.2): the labels and `rel_ret_*` now subtract a total return from a total return. Reason: the Lab 2 review found that `^GSPC` has no dividends, so the target was biased; the bias was measured at +0.93 points per 6 months. New `feature_version` `v2`; versions 9–10 retrained; `champion` moved to v9. |
 | 2026-12-04 | Lab 3 | LLM component: filing Q&A and forecast explanation over the latest 10-K of the 12 Lab 2 companies (5.1, 5.2). Retrieval, LLM and evaluation (5.3, 5.4), the retrieval and evaluation diagrams (6.1), measured latency, tokens and cost and the API-versus-vLLM choice (6.3, 6.7), rejected alternatives (7.1), results (7.2). Vector Search was replaced by vectors in a Delta table, because the corpus is small and the endpoint would use the shared quota. 10-Qs were dropped from the corpus. |
 | 2026-12-07 | after Lab 3 | LLM evaluation revised after the Lab 3 review (5.4, 7.2, new [llm-evaluation.md](llm-evaluation.md)). The judge scores correctness, completeness and relevance and flags unsupported claims and use of the excerpts. Code computes citation validity and hit, refusal and hallucination rates split by retrieval hit and miss, and verbatim copying. The Lab 3 answers were re-judged without new answer calls; a chunk-size sweep (200 / 300 / 500 words) confirmed 300. `hallucinated_source_rate` was replaced by `citation_valid_rate` (code) and `hallucination_rate` (judge). The evaluation-set hash now covers content only (`content-v1`), so the Lab 3 hash `aac3df378cec` and the new `806564f568fe` describe the same 36 questions. Reason: the review found one score too coarse to tell the failure modes apart. |
+| 2026-12-07 | Lab 4 | Online serving moved from a planned Databricks Model Serving endpoint to Minikube (6.1, 6.2, 6.3, 6.4, 6.7, 6.8, 7.1, 7.3, 7.4): `ml-service` and `llm-service` with health contracts, an MLflow server in the cluster that mirrors the Unity Catalog alias, images tagged with the commit, `make up`. The request carries the features (6.1). Reason: the endpoint would use the shared Free Edition quota, and Lab 4 grades the services on Minikube. Measured serving latency, memory and cost replace the 6.3 assumptions. |
