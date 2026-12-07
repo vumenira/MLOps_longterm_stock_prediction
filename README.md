@@ -12,13 +12,14 @@ Design document: [docs/design.md](docs/design.md)
 
 ## Platform
 
-Everything runs on **Databricks Free Edition**, deployed from this repository as a Databricks Asset Bundle ([databricks.yml](databricks.yml), [resources/](resources/)). The pipeline logic is plain Python in [src/](src/); Databricks jobs only call it. Why Databricks instead of the course's local stack: [design.md 6.1, 7.1](docs/design.md).
+Data, training, the model registry and the LLM run on **Databricks Free Edition**, deployed from this repository as a Databricks Asset Bundle ([databricks.yml](databricks.yml), [resources/](resources/)). Online serving runs on **Minikube** on the laptop ([Lab 4](#serving-on-minikube-lab-4)). The pipeline logic is plain Python in [src/](src/); Databricks jobs and the services only call it. Why Databricks instead of the course's local stack: [design.md 6.1, 7.1](docs/design.md).
 
 | Course reference | Here |
 | --- | --- |
 | DVC + MinIO | Delta table versions (time travel) and a UC Volume for raw files |
 | Airflow DAG | Lakeflow job `ingest` |
-| MLflow server (PostgreSQL + MinIO) | Managed MLflow + Unity Catalog model registry |
+| MLflow server (PostgreSQL + MinIO) | Managed MLflow + Unity Catalog model registry; for serving, an MLflow server in Minikube that mirrors the `champion` alias |
+| FastAPI services on Minikube | `ml-service` and `llm-service` on Minikube, images built from the commit |
 
 ## Reproduce from a clean clone
 
@@ -302,6 +303,164 @@ The figures below are drawn from the MLflow API by [scripts/render_filing_qa_fig
 
 ![rag_k5 parameters and artifacts](docs/img/filing_qa_run_detail.png)
 
+## Serving on Minikube (Lab 4)
+
+Two services run in a local Kubernetes cluster, next to an MLflow tracking server (topology: [design.md 6.1](docs/design.md#deployment)):
+
+- **`ml-service`** serves `POST /predict`. It loads `excess_return_quantiles@champion` from the MLflow server in the cluster. Before it starts, an init container (`registry_sync`) copies the Unity Catalog version that carries the alias into that registry, with its lineage tags and the source version.
+- **`llm-service`** serves `POST /ask`. It is the Lab 3 filing Q&A with the same `rag.yml` and prompts. It holds MiniLM and the index snapshot, and calls Llama 3.3 70B on Databricks over HTTP.
+- Both serve `/health/live`, `/health/ready` (503 with the reason until the model or index is loaded and a self-test passed) and `/metrics` (Prometheus).
+
+Code: [src/mlops_longterm_stock_prediction/serving/](src/mlops_longterm_stock_prediction/serving/); images and manifests: [deploy/](deploy/); the bring-up script: [scripts/cluster.sh](scripts/cluster.sh).
+
+### Bring it up
+
+Prerequisites, in addition to [the ones above](#reproduce-from-a-clean-clone):
+- Docker Desktop with at least 6 GB for containers;
+- [Minikube 1.33.1](https://github.com/kubernetes/minikube/releases/tag/v1.33.1) and `kubectl`;
+- `make deploy ingest train promote` and `make index` done in your workspace, so that a version has the alias `champion` and the index snapshot exists;
+- a Databricks token: `make up` reads `DATABRICKS_HOST` and `DATABRICKS_TOKEN` from the environment or from a git-ignored `.env`, and otherwise creates a 30-day personal access token with the Databricks CLI and saves it to `.env`.
+
+```bash
+make up      # minikube start (4 GB, 2 CPUs), make images, Secret + ConfigMaps, kubectl apply,
+             # wait for the rollouts, one /predict and one /ask; prints the elapsed time
+make smoke   # the two requests again
+make bench   # 300 /predict and 20 /ask (20 LLM calls); p50 / p95
+make down    # deletes the namespace stocks; `minikube delete` removes the cluster
+```
+
+`make images` refuses a working tree with uncommitted changes. It tags both images with `git rev-parse --short=12 HEAD`, and the running pods report that commit on `/health/ready`.
+
+**Measured on 2026-12-07** after `minikube delete`, from a clean clone: `make up` finished in **8 min 25 s** and ended with a successful `/predict` and `/ask`. The slowest steps: building the two images, 370 s (on a connection of about 1 MB/s, mostly CPU-only PyTorch and the Python wheels); waiting for the rollouts, 101 s (MLflow start, the registry mirror, the index download); `minikube start`, 26 s (its base image was already cached). On an existing cluster with the image layers cached, a code change rebuilds in about 30 s.
+
+```
+$ kubectl -n stocks get pods,svc
+NAME                              READY   STATUS    RESTARTS   AGE
+pod/llm-service-76b46dcbc-g9fbc   1/1     Running   0          101s
+pod/ml-service-796476cdb9-db9g2   1/1     Running   0          101s
+pod/mlflow-6bbbdc7c66-7xjzd       1/1     Running   0          101s
+
+NAME                  TYPE        CLUSTER-IP       EXTERNAL-IP   PORT(S)    AGE
+service/llm-service   ClusterIP   10.110.107.244   <none>        8000/TCP   101s
+service/ml-service    ClusterIP   10.107.179.191   <none>        8000/TCP   101s
+service/mlflow        ClusterIP   10.100.151.1     <none>        5000/TCP   101s
+```
+
+To call the services yourself:
+
+```bash
+kubectl -n stocks port-forward svc/ml-service 18000:8000 &
+kubectl -n stocks port-forward svc/llm-service 18001:8000 &
+curl -s -X POST localhost:18000/predict -H 'Content-Type: application/json' -d @deploy/examples/predict.json
+curl -s -X POST localhost:18001/ask -H 'Content-Type: application/json' -d @deploy/examples/ask.json
+```
+
+### Request and response
+
+`/predict` takes the 13 features of each ticker and date; the client reads them from `gold.features` ([deploy/examples/predict.json](deploy/examples/predict.json) holds four rows). A missing feature is a 422 naming it. A `null` value is allowed where the training data allowed it.
+
+```json
+{"rows": [{"ticker": "JPM", "as_of": "2026-11-30", "features": {
+  "ret_1m": -0.061907, "ret_3m": -0.090169, "ret_6m": 0.097098, "ret_12m": 0.067864,
+  "vol_60d": 0.014323, "max_drawdown_12m": -0.154717, "rel_ret_3m": -0.048047,
+  "rel_ret_12m": -0.022101, "dollar_volume_20d": 2428709377.56, "pe_trailing": 16.0994,
+  "revenue_growth_yoy": 0.027546, "net_margin": 0.312683, "sector": "Financials"}}]}
+```
+
+The response names the model that produced the quantiles: the in-cluster version, the Unity Catalog version it mirrors and its lineage tags.
+
+```json
+{"model": {"name": "excess_return_quantiles", "alias": "champion", "version": "1",
+           "uc_name": "stocks.dev_bhnyshchenko_gold.excess_return_quantiles", "uc_version": "9",
+           "git_commit": "154df7075b1bc0d392e3845079bda5472d9c6c1d",
+           "data_version": "stocks.dev_bhnyshchenko_gold.features@v10;stocks.dev_bhnyshchenko_silver.prices@v14",
+           "benchmark": "SPY", "model_kind": "baseline_momentum"},
+ "predictions": [{"ticker": "JPM", "as_of": "2026-11-30", "q0.1": -0.167, "q0.25": -0.0889,
+                  "q0.5": 0.0000132, "q0.75": 0.0898, "q0.9": 0.179}]}
+```
+
+`/ask` takes `{"ticker": "JNJ", "question": "..."}`. It answers with the text, the chunk ids given to the model, the cited ids and those not given, the refusal flag, the provider's model id, the tokens and the latency. An unknown ticker is a 422 without an LLM call.
+
+### Proof: no model, no traffic
+
+The alias is set to one that does not exist, and the pod is recreated. The init container mirrors nothing and exits 0. The service starts but never becomes ready, so the Service has no endpoint and a request through it fails:
+
+```
+$ kubectl -n stocks patch configmap serving-config -p '{"data":{"SERVING_ALIAS":"missing"}}'
+configmap/serving-config patched
+$ kubectl -n stocks delete pod -l app=ml-service
+pod "ml-service-bcd499c4f-6twgr" deleted from stocks namespace
+$ kubectl -n stocks logs deploy/ml-service -c registry-sync | tail -2
+excess_return_quantiles@missing -> None
+2026-12-07 11:46:32,872 registry_sync stocks.dev_bhnyshchenko_gold.excess_return_quantiles has no alias missing, nothing mirrored: RESOURCE_DOES_NOT_EXIST: Registered Model Alias 'missing' does not exist.
+$ kubectl -n stocks get pods -l app=ml-service
+NAME                         READY   STATUS    RESTARTS   AGE
+ml-service-bcd499c4f-xf6zt   0/1     Running   0          47s
+$ kubectl -n stocks get endpoints ml-service
+NAME         ENDPOINTS   AGE
+ml-service               19m
+$ kubectl -n stocks port-forward deploy/ml-service 18000:8000 &
+$ curl -s -w "\nHTTP %{http_code}\n" localhost:18000/health/ready
+{"service":"ml-service","git_commit":"68f300d22f48","service_version":"0.1.0","attempts":4,"status":"not ready","reason":"LoadError: no version of excess_return_quantiles has the alias missing: INVALID_PARAMETER_VALUE: Registered model alias missing not found.","model_name":"excess_return_quantiles","alias":"missing"}
+HTTP 503
+$ kubectl -n stocks run probe --rm -i --restart=Never --image=curlimages/curl -- \
+    curl -sS -m 5 -X POST -H 'Content-Type: application/json' -d '{"rows":[]}' http://ml-service:8000/predict
+curl: (28) Connection timed out after 5002 milliseconds
+pod stocks/probe terminated (Error)
+```
+
+The same for the filing Q&A with a snapshot path that does not exist:
+
+```
+$ kubectl -n stocks patch configmap serving-config -p '{"data":{"SNAPSHOT_PATH":"/Volumes/stocks/nowhere/rag/chunks.parquet"}}'
+configmap/serving-config patched
+$ kubectl -n stocks delete pod -l app=llm-service
+pod "llm-service-66df495657-d6gql" deleted from stocks namespace
+$ kubectl -n stocks get pods -l app=llm-service
+NAME                           READY   STATUS    RESTARTS   AGE
+llm-service-66df495657-57wz2   0/1     Running   0          32s
+$ kubectl -n stocks get endpoints llm-service
+NAME          ENDPOINTS   AGE
+llm-service               27m
+$ kubectl -n stocks port-forward deploy/llm-service 18001:8000 &
+$ curl -s -w "\nHTTP %{http_code}\n" localhost:18001/health/ready
+{"service":"llm-service","git_commit":"ea54faf2ad80","service_version":"0.1.0","attempts":2,"status":"not ready","reason":"NotFound: Schema 'stocks.nowhere' does not exist."}
+HTTP 503
+```
+
+Both were restored afterwards (`SERVING_ALIAS=champion`, `SNAPSHOT_PATH=""`).
+
+### Proof: promotion without a rebuild
+
+The alias is moved in Unity Catalog (the source of truth), and the Deployment is restarted with the same image:
+
+```
+$ kubectl -n stocks get deploy ml-service -o jsonpath='{.spec.template.spec.containers[0].image}'
+ml-service:ea54faf2ad80
+$ curl -s -X POST localhost:18000/predict -H 'Content-Type: application/json' -d @deploy/examples/predict.json
+{"model": {"version": "1", "uc_version": "9", "model_kind": "baseline_momentum", "alias": "champion", ...}, ...}
+
+$ make promote VERSION=10 REASON="Lab 4 alias demo"
+stocks.dev_bhnyshchenko_gold.excess_return_quantiles: alias champion -> version 10
+$ kubectl -n stocks rollout restart deployment/ml-service && kubectl -n stocks rollout status deployment/ml-service
+deployment.apps/ml-service restarted
+deployment "ml-service" successfully rolled out
+$ kubectl -n stocks logs deploy/ml-service -c registry-sync | tail -1
+excess_return_quantiles@champion -> 2
+$ curl -s -X POST localhost:18000/predict -H 'Content-Type: application/json' -d @deploy/examples/predict.json
+{"model": {"version": "2", "uc_version": "10", "model_kind": "lightgbm_quantile", "alias": "champion", ...},
+ "predictions": [{"ticker": "JNJ", "as_of": "2026-11-30", "q0.1": -0.1347, "q0.25": -0.0654, "q0.5": 0.0091, "q0.75": 0.0810, "q0.9": 0.1515}, ...]}
+$ kubectl -n stocks get deploy ml-service -o jsonpath='{.spec.template.spec.containers[0].image}'
+ml-service:ea54faf2ad80
+
+$ make promote VERSION=9 REASON="benchmark changed to SPY total return; new target"
+$ kubectl -n stocks rollout restart deployment/ml-service
+```
+
+Moving back to version 9 found it already mirrored: the init container logged `v9 already mirrored as v1`, downloaded nothing and only moved the alias.
+
+Serving latency, memory and cost: [design.md 6.3, 6.7, 7.3](docs/design.md#serving-benchmarks-lab-4-2026-12-07).
+
 ## Maturity scorecard
 
 | Property | Evidence a reviewer checks | Added in |
@@ -316,3 +475,6 @@ The figures below are drawn from the MLflow API by [scripts/render_filing_qa_fig
 | LLM component evaluated | `make eval MODE=retrieval` and `MODE=rag` log hit rate, MRR, judge correctness / completeness / relevance, hallucination and refusal rates by retrieval hit and miss, and code-computed citation and verbatim metrics on the 36-question [evaluation set](eval/filing_qa.jsonl) to the MLflow experiment `filing_qa`, next to the no-retrieval baseline. `MODE=rejudge` re-measures stored answers, and `MODE=chunk-sweep` compares chunk sizes. Method: [docs/llm-evaluation.md](docs/llm-evaluation.md); [figure](docs/img/filing_qa_runs.png) | Lab 3 |
 | Prompts versioned | Prompts are files in [prompts/](src/mlops_longterm_stock_prediction/prompts/); every `filing_qa` run has a `prompt_sha.<name>` parameter and the prompt file as an artifact, [figure](docs/img/filing_qa_run_detail.png) | Lab 3 |
 | Cost and latency recorded | Every `filing_qa` run that calls the LLM logs tokens in and out as reported by the API, the actual cost (0 USD) and the list-price cost, and p50 / p95 latency over 36 calls, the first call included | Lab 3 |
+| Services containerized | `make images` builds `ml-service` and `llm-service` from [deploy/](deploy/) inside Minikube, refuses uncommitted changes, and tags both with the commit, which `/health/ready` reports | Lab 4 |
+| Services deployed with health contracts | Deployments with readiness (`/health/ready`) and liveness (`/health/live`) probes, settings from ConfigMaps and the token from a Secret; the model is loaded by alias from MLflow in the cluster; with no model the pod is `0/1` and the Service has no endpoint, [above](#proof-no-model-no-traffic); promotion without a rebuild, [above](#proof-promotion-without-a-rebuild) | Lab 4 |
+| One command brings the system up | `make up` on a clean clone and a fresh Minikube ends with a successful `/predict` and `/ask` in 8 min 25 s, [above](#bring-it-up) | Lab 4 |
