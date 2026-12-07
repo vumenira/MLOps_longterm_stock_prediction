@@ -31,15 +31,15 @@
 
 ## 5. Multi-dimension judge
 
-- [ ] 5.1 Rewrite `prompts/judge.md` with the dimensions of design Decision 1:
+- [x] 5.1 Rewrite `prompts/judge.md` with the dimensions of design Decision 1:
   - correctness, completeness and relevance, 1–5 each;
   - `unsupported_claim` and `uses_context`, `null` without excerpts;
   - the refusal rule;
   - one JSON object as output.
 
   Verify that `make test` passes, since the prompt-hash test still loads it.
-- [ ] 5.2 Change `parse_judge` to return all five dimensions and the reason, with a missing or out-of-range dimension recorded as `None` for that dimension only. Add tests: a full reply, a reply wrapped in text, a reply with one bad dimension, and baseline `null` flags. Verify that `make test` passes.
-- [ ] 5.3 Compute the per-question fields and run metrics of design Decision 3 in `answer_and_judge`:
+- [x] 5.2 Change `parse_judge` to return all five dimensions and the reason, with a missing or out-of-range dimension recorded as `None` for that dimension only. Add tests: a full reply, a reply wrapped in text, a reply with one bad dimension, and baseline `null` flags. Verify that `make test` passes.
+- [x] 5.3 Compute the per-question fields and run metrics of design Decision 3 in `answer_and_judge`:
   - per question: `retrieval_hit`, `citation_hit`, `shared_run_words` and the judge fields;
   - per run: the citation, refusal, hallucination (overall, on hit, on miss), `uses_context` and verbatim rates; per-dimension means; `answer_score` from correctness.
 
@@ -47,7 +47,7 @@
 
 ## 6. Re-judge mode and runs
 
-- [ ] 6.1 Implement `MODE=rejudge RUN_ID=<run>` in `evaluate.py` and the `Makefile` (design Decision 5):
+- [x] 6.1 Implement `MODE=rejudge RUN_ID=<run>` in `evaluate.py` and the `Makefile` (design Decision 5):
   - load the source params and `results.json`;
   - check `index_sha` and the ids;
   - rebuild the context from `chunk_ids`;
@@ -67,7 +67,7 @@
 
 ## 8. Chunk-size sweep
 
-- [ ] 8.1 Implement `MODE=chunk-sweep CHUNK_WORDS=200,300,500` (design Decision 7): rebuild the documents from the snapshot, re-chunk and embed locally per size, retrieval for k = 1, 3, 5, 10, and one run per size with its `index_sha`. Add a test that two chunk sizes give distinct `index_sha` and that re-chunking a fixture document at the built size reproduces its chunk offsets. Verify that `make test` passes.
+- [x] 8.1 Implement `MODE=chunk-sweep CHUNK_WORDS=200,300,500` (design Decision 7): rebuild the documents from the snapshot, re-chunk and embed locally per size, retrieval for k = 1, 3, 5, 10, and one run per size with its `index_sha`. Add a test that two chunk sizes give distinct `index_sha` and that re-chunking a fixture document at the built size reproduces its chunk offsets. Verify that `make test` passes.
 - [ ] 8.2 Run the sweep. It makes no LLM calls and uses no Databricks compute. Verify three runs with distinct `index_sha`, and that the 300-word run gives hit rate at 5 = 0.861 (the Lab 3 `retrieval_only_k5`).
 
 ## 9. Documentation and results
