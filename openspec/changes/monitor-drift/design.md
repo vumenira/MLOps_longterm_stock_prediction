@@ -153,7 +153,7 @@ Alternatives:
 | Prometheus | scrapes `ml-service`, `llm-service` (static targets by service DNS), Pushgateway (`honor_labels: true`) and itself; `--storage.tsdb.retention.time=2d` | 384 Mi |
 | Pushgateway | – | 64 Mi |
 | Alertmanager | – | 64 Mi |
-| Grafana | datasource and the dashboard JSON provisioned from ConfigMaps | 256 Mi |
+| Grafana | datasource and the dashboard JSON provisioned from ConfigMaps | 384 Mi (256 Mi planned; 229 Mi measured at rest) |
 
 Dashboard rows:
 1. Drift: `ret_12m` score with the threshold line, drifted share, prediction drift, window rows.

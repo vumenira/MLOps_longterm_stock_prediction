@@ -461,6 +461,66 @@ Moving back to version 9 found it already mirrored: the init container logged `v
 
 Serving latency, memory and cost: [design.md 6.3, 6.7, 7.3](docs/design.md#serving-benchmarks-lab-4-2026-12-07).
 
+## Monitoring and drift (Lab 4)
+
+The cluster watches what the forecast service serves (design: [6.6](docs/design.md#66-monitoring-and-alarms), runbook: [5.5](docs/design.md#55-human-in-the-loop), diagram: [drift to action](docs/design.md#drift-to-action-lab-4)):
+
+- **Current window.** `ml-service` appends every served row (features, the five quantiles, the model versions) to a JSON Lines request log on the volume `request-log`.
+- **Reference.** 5,000 training rows (2010–2021) of `gold.features@v10`, the table version in the champion's `data_version` tag.
+- **Drift job.** A CronJob `drift-monitor` runs every 10 minutes. It runs Evidently on the last 10 minutes of the log: a drift score per feature, the drifted share, drift of the predicted median and the 10–90 width, and coverage and pinball loss on rows whose label has matured. It pushes the numbers to the Pushgateway and keeps the HTML report as a run of the experiment `drift_monitoring` in the in-cluster MLflow.
+- **Stack.** Prometheus scrapes both services and the Pushgateway and evaluates [the alert rules](deploy/k8s/monitoring/rules.yml). Alertmanager sends alerts to Telegram. Grafana shows the dashboard `drift`. All of it is plain manifests in [deploy/k8s/monitoring/](deploy/k8s/monitoring/), brought up by `make up`.
+
+Code: [src/mlops_longterm_stock_prediction/monitoring/](src/mlops_longterm_stock_prediction/monitoring/), the request log in [serving/ml_app.py](src/mlops_longterm_stock_prediction/serving/ml_app.py).
+
+### Monitoring data and alerts
+
+```bash
+make export-monitoring   # once: reference sample, replay set and label store from Databricks
+                         # (one SQL warehouse session, ~30 s) into .cache/monitoring/, not committed (Yahoo terms)
+make up                  # also copies .cache/monitoring/ into the volume monitoring-data
+make monitor             # port-forwards Grafana :3000, Prometheus :9090, Alertmanager :9093, ml-service :18000
+make calibrate           # optional: re-measures the threshold (about 7 minutes, laptop)
+```
+
+Telegram: create a bot with @BotFather, send it one message, and put `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` into the git-ignored `.env` (or the environment) before `make up`. The token goes to the Secret `telegram`; without these values, `make up` deploys Alertmanager with a null receiver and prints a warning, and the alerts are visible at http://localhost:9093 only.
+
+### Threshold
+
+The momentum champion uses only `ret_12m`, so the drift alert watches `ret_12m`: **score > 0.12 in a window of at least 2,000 rows**. The score is Evidently's Wasserstein distance, normed by the reference std. The cut was measured with [scripts/calibrate_threshold.py](scripts/calibrate_threshold.py) ([results](eval/drift_calibration.json)) on 200 clean and 200 shifted windows of held-out 2023–2026 rows:
+
+| Window | Threshold (5% false alarms on clean windows) | Detection of `ret_12m` × 1.5 in 30% of rows |
+| --- | --- | --- |
+| 300 rows | 0.173 | 58% |
+| 1,000 rows | 0.142 | 88.5% |
+| **2,000 rows** | **0.12** | **99.5%** |
+
+The market has drifted since training: a clean 2,000-row window already scores a median of 0.097. A KS p-value, the first plan, detected 5.5% of the shifted windows at the same false-alarm rate. The full argument is in [design.md 6.6](docs/design.md#66-monitoring-and-alarms).
+
+### Proof: an injected shift reaches the dashboard and the alert
+
+[scripts/replay.py](scripts/replay.py) sends 2,000 held-out rows from the test period to `/predict` in requests of 20. The shifted batch uses the same seeded rows, with `ret_12m` × 1.5 in a seeded 30% of them (600 rows), so the two windows differ only by the injected shift. The sent rows and the shifted flags are kept in `.cache/monitoring/replay_<batch>_<time>.parquet`; the request log is never edited.
+
+```bash
+make replay BATCH=clean
+kubectl -n stocks create job --from=cronjob/drift-monitor drift-clean-1      # or wait for the schedule
+# more than 10 minutes later, so the windows do not overlap:
+make replay BATCH=shifted
+kubectl -n stocks create job --from=cronjob/drift-monitor drift-shifted-1
+```
+
+Run on 2026-12-07 (UTC):
+
+| Window | Rows | `ret_12m` score | Drifted share | Prediction drift (median / width) | `Ret12mDrift` |
+| --- | --- | --- | --- | --- | --- |
+| clean, 13:29–13:39 | 2,004 (2,000 + the 4 smoke rows) | 0.105 | 9 of 13 | 0.162 / 0.173 | inactive |
+| shifted, 13:41–13:51 | 2,000 | **0.201** | 9 of 13 | 0.219 / 0.216 | **firing** at 13:51:12 |
+
+The dashboard shows both windows: the `ret_12m` score under and over the red threshold line, the window rows and the request rate of both batches.
+
+![Grafana dashboard with the clean and the shifted window](docs/img/drift_dashboard.png)
+
+The drifted share stays at 9 of 13 in both windows: the other features (dollar volume above all, at 0.75) have drifted since 2010–2021 on their own, which is why the alert is on the champion's input and not on the share. The coverage alert fired on the same windows as a real finding: on 2,000 matured labels of 2023–2026, 19.5% fall below the predicted 10th percentile and 35.4% below the 25th, the regime change reported in [design.md 7.2](docs/design.md#72-experiment-results).
+
 ## Maturity scorecard
 
 | Property | Evidence a reviewer checks | Added in |
@@ -477,4 +537,6 @@ Serving latency, memory and cost: [design.md 6.3, 6.7, 7.3](docs/design.md#servi
 | Cost and latency recorded | Every `filing_qa` run that calls the LLM logs tokens in and out as reported by the API, the actual cost (0 USD) and the list-price cost, and p50 / p95 latency over 36 calls, the first call included | Lab 3 |
 | Services containerized | `make images` builds `ml-service` and `llm-service` from [deploy/](deploy/) inside Minikube, refuses uncommitted changes, and tags both with the commit, which `/health/ready` reports | Lab 4 |
 | Services deployed with health contracts | Deployments with readiness (`/health/ready`) and liveness (`/health/live`) probes, settings from ConfigMaps and the token from a Secret; the model is loaded by alias from MLflow in the cluster; with no model the pod is `0/1` and the Service has no endpoint, [above](#proof-no-model-no-traffic); promotion without a rebuild, [above](#proof-promotion-without-a-rebuild) | Lab 4 |
+| Monitoring scheduled | CronJob `drift-monitor` every 10 minutes: Evidently drift per feature, prediction drift and coverage on matured labels, pushed to Prometheus and kept as MLflow runs; Grafana dashboard `drift`, [above](#monitoring-and-drift-lab-4) | Lab 4 |
+| Drift signal reaches a human | A replayed shift of `ret_12m` crosses the measured threshold (0.12, 5% false alarms, 99.5% detection) and `Ret12mDrift` fires; Alertmanager delivers it to Telegram; freshness alerts fire when the job stops or the log stays empty, [above](#proof-an-injected-shift-reaches-the-dashboard-and-the-alert) | Lab 4 |
 | One command brings the system up | `make up` on a clean clone and a fresh Minikube ends with a successful `/predict` and `/ask` in 8 min 25 s, [above](#bring-it-up) | Lab 4 |
