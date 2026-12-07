@@ -32,8 +32,8 @@
 ## 5. Metrics, dashboard and alerts
 
 - [x] 5.1 Write the Prometheus, Pushgateway and Grafana manifests with the provisioned datasource and dashboard (design Decision 9). Verify that Prometheus **Status → Targets** shows both services and the Pushgateway up, and that the Grafana dashboard loads with data.
-- [ ] 5.2 Write `rules.yml` (design Decision 7, with the threshold from 2.2) and the Alertmanager manifests with the Telegram receiver rendered from `.env`, or the null receiver with a warning (design Decision 8). Add a `promtool check rules` step to `make up` (run in the Prometheus image). Verify that the rules load, and that a test alert sent with `amtool` arrives in Telegram.
-- [ ] 5.3 Create the bot with @BotFather, put `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` into `.env` (git-ignored), and run `make up`. Verify that `git grep` finds neither value.
+- [x] 5.2 Write `rules.yml` (design Decision 7, with the threshold from 2.2) and the Alertmanager manifests with the Telegram receiver rendered from `.env`, or the null receiver with a warning (design Decision 8). Add a `promtool check rules` step to `make up` (run in the Prometheus image). Verify that the rules load, and that a test alert sent with `amtool` arrives in Telegram.
+- [x] 5.3 Create the bot with @BotFather, put `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` into `.env` (git-ignored), and run `make up`. Verify that `git grep` finds neither value.
 
 ## 6. Injection and proofs
 
