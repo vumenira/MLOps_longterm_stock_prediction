@@ -95,6 +95,11 @@ alerting() {
     local dir=$ROOT/deploy/k8s/monitoring/alertmanager token chat
     token=$(env_value TELEGRAM_BOT_TOKEN)
     chat=$(env_value TELEGRAM_CHAT_ID)
+    if [ -n "$chat" ] && ! [[ "$chat" =~ ^-?[0-9]+$ ]]; then
+        echo "TELEGRAM_CHAT_ID must be the numeric chat id, not a @name: send the bot a message," >&2
+        echo "then read \"chat\":{\"id\": ...} from https://api.telegram.org/bot<token>/getUpdates" >&2
+        exit 1
+    fi
     if [ -n "$token" ] && [ -n "$chat" ]; then
         # From a file, so the token never appears in the process list.
         (umask 077 && printf '%s' "$token" > "$TMP/token")

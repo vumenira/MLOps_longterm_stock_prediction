@@ -484,7 +484,7 @@ make calibrate           # optional: re-measures the threshold (about 7 minutes,
 
 **Measured on 2026-12-07** from a clean clone of this branch, on the cluster already running (image layers cached): `make up` 90 s (the drift image built in 36 s; it warned that `.cache/monitoring` was missing), `make export-monitoring` 43 s (two warehouse statements, 30 s), `make up` again 17 s, so **150 s in total**, with every pod ready and the smoke request passing. On a fresh Minikube, add the image builds and pulls measured for serving above (about 8 minutes).
 
-Telegram: create a bot with @BotFather, send it one message, and put `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` into the git-ignored `.env` (or the environment) before `make up`. The token goes to the Secret `telegram`; without these values, `make up` deploys Alertmanager with a null receiver and prints a warning, and the alerts are visible at http://localhost:9093 only.
+Telegram: create a bot with @BotFather, send it one message, read your numeric chat id from `https://api.telegram.org/bot<token>/getUpdates` (`"chat":{"id": ...}`; not the bot's @name), and put `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` into the git-ignored `.env` (or the environment) before `make up`. The token goes to the Secret `telegram`; without these values, `make up` deploys Alertmanager with a null receiver and prints a warning, and the alerts are visible at http://localhost:9093 only.
 
 ### Threshold
 
