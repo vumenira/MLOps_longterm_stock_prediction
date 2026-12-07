@@ -261,6 +261,10 @@ make eval MODE=baseline              # 36 questions without retrieval
 make eval MODE=retrieval             # hit rate and MRR for top-k 1, 3, 5, 10 (no LLM calls)
 make eval MODE=rag                   # answers and judge for top-k 3, 5, 10
 make eval MODE=agreement RUN_ID=<rag run id>   # judge versus eval/hand_scores.jsonl
+make eval MODE=rejudge RUN_ID=<run id>          # judge the stored answers of a run again (36 judge calls)
+make eval MODE=review-sheet RUN_ID=<run id>     # hand-check sheet in .cache/rag/review_sheet.md
+make eval MODE=agreement RUN_ID=<run id> HAND_SCORES=eval/hand_scores_dimensions.jsonl
+make eval MODE=chunk-sweep CHUNK_WORDS=200,300,500  # retrieval only, re-chunked on the laptop
 ```
 
 - **Configuration:** [rag.yml](src/mlops_longterm_stock_prediction/configs/rag.yml) holds the corpus, chunking, embedding model, top-k, the endpoint and model names, generation settings and token prices. `index_sha` hashes its `index` section. Retrieval refuses to run on an index built with other settings.
@@ -278,6 +282,17 @@ Results on 2026-12-04 (all runs: commit `1c6ab43`, `index_sha` `2fb4ab0d4038`, `
 | `rag_k10` | 10 | 0.917 | 0.627 | 0.944 | 144,674 / 3,777 | 2.08 / 14.76 | 0.106 |
 
 The actual cost is 0 USD on Free Edition. The list price uses the pay-per-token rates in `rag.yml` and includes the judge calls. Retrieval lifts the answer score from 0.57 to 0.94, and k = 5 is the default. The judge agrees with 12 hand-scored answers exactly in 0.83 of cases and within ±1 in 0.92; it is lenient on refusals. Analysis: [design.md 7.2](docs/design.md).
+
+**After the Lab 3 review (2026-12-07).** The judge now scores correctness, completeness and relevance and flags unsupported claims and use of the excerpts. Code computes citation, refusal and verbatim checks. The same answers were re-judged, so only the measurement changed. Method, formulas and a worked example: [docs/llm-evaluation.md](docs/llm-evaluation.md).
+
+| Re-judged run | answer_score (Lab 3) | Correctness / completeness / relevance | Hallucination rate | Refusal rate on hit / miss | Citation valid / hit | Verbatim ≥ 12 words |
+| --- | --- | --- | --- | --- | --- | --- |
+| `baseline_no_retrieval_rejudge` | 0.444 (0.569) | 2.78 / 3.08 / 5.00 | n/a | – / – | – / – | 0.03 |
+| `rag_k3_rejudge` | 0.861 (0.882) | 4.44 / 4.50 / 4.94 | 0.028 | 0 / 0.17 | 1.00 / 1.00 | 0.49 |
+| `rag_k5_rejudge` | 0.917 (0.938) | 4.67 / 4.64 / 5.00 | 0 | 0 / 0.60 | 1.00 / 1.00 | 0.58 |
+| `rag_k10_rejudge` | 0.924 (0.944) | 4.69 / 4.72 / 5.00 | 0 | 0 / 0.33 | 1.00 / 0.97 | 0.51 |
+
+The chunk-size sweep (retrieval only) gives hit rate at 5 of 0.861 / 0.861 / 0.778 and MRR at 5 of 0.548 / 0.618 / 0.557 for 200 / 300 / 500 words, so 300 stays. The 300-word run reproduces the built index exactly. The reference answer never reaches the answering model; a test enforces it.
 
 The figures below are drawn from the MLflow API by [scripts/render_filing_qa_figures.py](scripts/render_filing_qa_figures.py) (`uv run python scripts/render_filing_qa_figures.py`), not captured from the UI. In the workspace: **Experiments** → `filing_qa`.
 
@@ -298,6 +313,6 @@ The figures below are drawn from the MLflow API by [scripts/render_filing_qa_fig
 | Quality gate present | A corrupted batch fails `quality_check` and skips `load`, [screenshot](docs/img/quality_gate_failed.png) | Lab 2 |
 | Experiments tracked | Every run in `stock_quantiles` has parameters, metrics, `data_version` and `git_commit`, [screenshot](docs/img/mlflow_runs.png) | Lab 2 |
 | Model registered with lineage | UC model version 9 (`champion`) tagged with `data_version`, `git_commit` and `benchmark`; `make reproduce VERSION=9` rebuilds it (version 3, the Lab 2 champion, too) | Lab 2 |
-| LLM component evaluated | `make eval MODE=retrieval` and `MODE=rag` log hit rate, MRR and the judge's answer score on the 36-question [evaluation set](eval/filing_qa.jsonl) to the MLflow experiment `filing_qa`, next to the no-retrieval baseline; `make index` rebuilds the index and prints 24 documents, 1,249 chunks, [figure](docs/img/filing_qa_runs.png) | Lab 3 |
+| LLM component evaluated | `make eval MODE=retrieval` and `MODE=rag` log hit rate, MRR, judge correctness / completeness / relevance, hallucination and refusal rates by retrieval hit and miss, and code-computed citation and verbatim metrics on the 36-question [evaluation set](eval/filing_qa.jsonl) to the MLflow experiment `filing_qa`, next to the no-retrieval baseline. `MODE=rejudge` re-measures stored answers, and `MODE=chunk-sweep` compares chunk sizes. Method: [docs/llm-evaluation.md](docs/llm-evaluation.md); [figure](docs/img/filing_qa_runs.png) | Lab 3 |
 | Prompts versioned | Prompts are files in [prompts/](src/mlops_longterm_stock_prediction/prompts/); every `filing_qa` run has a `prompt_sha.<name>` parameter and the prompt file as an artifact, [figure](docs/img/filing_qa_run_detail.png) | Lab 3 |
 | Cost and latency recorded | Every `filing_qa` run that calls the LLM logs tokens in and out as reported by the API, the actual cost (0 USD) and the list-price cost, and p50 / p95 latency over 36 calls, the first call included | Lab 3 |

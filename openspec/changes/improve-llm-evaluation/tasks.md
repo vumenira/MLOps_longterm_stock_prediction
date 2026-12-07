@@ -72,7 +72,7 @@
 
 ## 9. Documentation and results
 
-- [ ] 9.1 Write `docs/llm-evaluation.md` (design Decision 9):
+- [x] 9.1 Write `docs/llm-evaluation.md` (design Decision 9):
   - the pipeline diagram;
   - every metric with its formula and an example worked from one `rag_k5` question;
   - the judge rubric and its limits;
@@ -88,7 +88,7 @@
   - 7.5: a changelog row.
 
   Verify that the numbers equal the MLflow runs.
-- [ ] 9.3 Update the README filing Q&A section (the new `make eval` modes, a short results table, a link to `docs/llm-evaluation.md`) and the scorecard row "LLM component evaluated". Re-render the figures with `scripts/render_filing_qa_figures.py` if the run list changed. Verify that the links resolve.
+- [x] 9.3 Update the README filing Q&A section (the new `make eval` modes, a short results table, a link to `docs/llm-evaluation.md`) and the scorecard row "LLM component evaluated". Re-render the figures with `scripts/render_filing_qa_figures.py` if the run list changed. Verify that the links resolve.
 
 ## 10. Integration
 
