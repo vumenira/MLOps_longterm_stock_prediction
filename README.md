@@ -510,7 +510,7 @@ make replay BATCH=shifted    # after that run, so the batch lands in the next wi
 kubectl -n stocks get jobs   # one run per 10-minute tick; each reads (tick - 10 min, tick]
 ```
 
-A run reads the window of its tick, not of the moment its pod starts, so a manual `kubectl create job --from=cronjob/drift-monitor` reads the last complete window: start one after the next tick to save waiting.
+`replay.py` waits for the next tick when a batch would straddle one, so a batch fills one window. A run reads the window of its tick, not of the moment its pod starts, so a manual `kubectl create job --from=cronjob/drift-monitor` reads the last complete window: start one after the next tick to save waiting.
 
 Run on 2026-12-07 (UTC): the clean batch at 13:39, the shifted one at 13:50:53. The scheduled runs at 13:40 and 14:00 and the manual runs right after each batch (13:39 and 13:51, before windows were aligned to the schedule) gave the same numbers; the alert fired on the manual run of 13:51. MLflow keeps every run of the experiment `drift_monitoring`.
 

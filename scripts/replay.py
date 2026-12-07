@@ -5,6 +5,7 @@ of the injection; the request log itself is never edited."""
 
 import argparse
 import json
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -15,6 +16,16 @@ from mlops_longterm_stock_prediction.monitoring.replay import (
     prepare_batch,
     request_bodies,
 )
+
+
+def wait_for_tick(window_minutes: int, needed_seconds: float) -> None:
+    """A batch that straddles a tick is split between two windows, and neither may
+    reach the calibrated size: start right after the tick instead."""
+    period = window_minutes * 60
+    left = period - time.time() % period
+    if left < needed_seconds:
+        print(f"waiting {left:.0f} s for the next {window_minutes}-minute tick")
+        time.sleep(left + 2)
 
 
 def main() -> None:
@@ -29,6 +40,7 @@ def main() -> None:
     parser.add_argument("--url", default="http://localhost:18000")
     parser.add_argument("--data", default=".cache/monitoring")
     parser.add_argument("--calibration", default="eval/drift_calibration.json")
+    parser.add_argument("--window-minutes", type=int, default=10)
     args = parser.parse_args()
 
     # The threshold is tied to the calibrated window size, so a batch fills one.
@@ -44,6 +56,8 @@ def main() -> None:
         args.fraction,
         args.seed,
     )
+    # About 0.1 s per request of 20 rows through the port-forward, with margin.
+    wait_for_tick(args.window_minutes, needed_seconds=30 + rows / 20 * 0.3)
     started = datetime.now(UTC)
     statuses: dict[int, int] = {}
     with requests.Session() as session:

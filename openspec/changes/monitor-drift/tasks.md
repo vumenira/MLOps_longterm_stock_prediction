@@ -62,7 +62,7 @@
 
 ## 8. Integration
 
-- [ ] 8.1 From a clean clone with `.env` filled, run `make up`, then `make export-monitoring` if `.cache/monitoring` is absent. Verify that every pod is ready and the smoke request passes, and record the total time in the README. Run `make lint format-check test` and `openspec validate monitor-drift --strict`. Open a PR without Claude attribution. Verify that CI is green.
+- [x] 8.1 From a clean clone with `.env` filled, run `make up`, then `make export-monitoring` if `.cache/monitoring` is absent. Verify that every pod is ready and the smoke request passes, and record the total time in the README. Run `make lint format-check test` and `openspec validate monitor-drift --strict`. Open a PR without Claude attribution. Verify that CI is green.
 
 ## Workflow follow-up
 
