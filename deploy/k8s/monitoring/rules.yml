@@ -7,6 +7,7 @@ groups:
         expr: |
           drift_feature_score{feature="ret_12m"} > 0.12
           and on (job) drift_window_rows >= 2000
+          and on (job) time() - drift_job_last_success_timestamp_seconds < 900
         labels:
           severity: page
         annotations:
@@ -25,6 +26,7 @@ groups:
             or abs(drift_coverage{quantile="0.9"} - 0.9) > 0.05
           )
           and on (job) drift_labeled_rows >= 100
+          and on (job) time() - drift_job_last_success_timestamp_seconds < 900
         labels:
           severity: warning
         annotations:
@@ -60,15 +62,30 @@ groups:
           threshold: "> 0 in 10m"
           dashboard: http://localhost:3000/d/drift
           runbook: https://github.com/vumenira/MLOps_longterm_stock_prediction/blob/main/docs/design.md#55-human-in-the-loop
+      # The Pushgateway keeps the last value forever, so the drift and coverage
+      # rules above also require a run in the last 15 minutes.
       - alert: DriftJobStale
         expr: time() - drift_job_last_success_timestamp_seconds > 1800
-        for: 5m
+        for: 1m
         labels:
           severity: page
         annotations:
           summary: The drift job has not completed for more than three schedule intervals
           value: '{{ $value | printf "%.0f" }} s since the last run'
           threshold: "> 1800 s"
+          dashboard: http://localhost:3000/d/drift
+          runbook: https://github.com/vumenira/MLOps_longterm_stock_prediction/blob/main/docs/design.md#55-human-in-the-loop
+
+      # The Pushgateway has no persistence: after its restart the timestamp is gone.
+      - alert: DriftJobMissing
+        expr: absent(drift_job_last_success_timestamp_seconds)
+        for: 30m
+        labels:
+          severity: page
+        annotations:
+          summary: No drift job result in the Pushgateway for 30 minutes
+          value: absent
+          threshold: "no result for 30 min"
           dashboard: http://localhost:3000/d/drift
           runbook: https://github.com/vumenira/MLOps_longterm_stock_prediction/blob/main/docs/design.md#55-human-in-the-loop
 

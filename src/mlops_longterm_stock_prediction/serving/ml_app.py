@@ -80,6 +80,15 @@ class RequestLog:
     def append(self, rows: list[Row], predictions: list[dict], model: dict) -> None:
         if self.directory is None:
             return
+        try:
+            self._write(rows, predictions, model)
+        except Exception as error:  # noqa: BLE001 - the forecast is still returned
+            self.errors.inc(len(rows))
+            log.warning("request log write failed for %d rows: %s", len(rows), error)
+            return
+        self.written.inc(len(rows))
+
+    def _write(self, rows: list[Row], predictions: list[dict], model: dict) -> None:
         now = datetime.now(UTC)
         request_id = uuid.uuid4().hex
         lines = "".join(
@@ -98,16 +107,10 @@ class RequestLog:
             + "\n"
             for row, quantiles in zip(rows, predictions, strict=True)
         )
-        try:
-            with self.lock:
-                self.directory.mkdir(parents=True, exist_ok=True)
-                with (self.directory / f"{now:%Y-%m-%d}.jsonl").open("a") as handle:
-                    handle.write(lines)
-        except OSError as error:
-            self.errors.inc(len(rows))
-            log.warning("request log write failed for %d rows: %s", len(rows), error)
-            return
-        self.written.inc(len(rows))
+        with self.lock:
+            self.directory.mkdir(parents=True, exist_ok=True)
+            with (self.directory / f"{now:%Y-%m-%d}.jsonl").open("a") as handle:
+                handle.write(lines)
 
 
 def load_model(name: str, alias: str) -> tuple[dict, dict]:

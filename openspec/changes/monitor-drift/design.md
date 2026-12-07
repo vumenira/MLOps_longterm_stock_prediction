@@ -125,10 +125,11 @@ Why `ret_12m` and not the drifted share:
 
 | Alert | Expression (sketch) | For |
 | --- | --- | --- |
-| `Ret12mDrift` | `drift_feature_score{feature="ret_12m"} > 0.12 and drift_window_rows >= 2000` | 0m (one window) |
+| `Ret12mDrift` | `drift_feature_score{feature="ret_12m"} > 0.12 and drift_window_rows >= 2000`, and a run in the last 15 min (the Pushgateway keeps old values) | 0m (one window) |
 | `DriftWindowEmpty` | `increase(ml_predict_rows_total[30m]) > 0 and max_over_time(drift_window_rows[30m]) == 0` | 10m |
 | `RequestLogWriteErrors` | `increase(request_log_errors_total[10m]) > 0` | 0m |
-| `DriftJobStale` | `time() - drift_job_last_success_timestamp_seconds > 1800` | 5m |
+| `DriftJobStale` | `time() - drift_job_last_success_timestamp_seconds > 1800` | 1m |
+| `DriftJobMissing` | `absent(drift_job_last_success_timestamp_seconds)` (Pushgateway restarted) | 30m |
 | `MlServiceErrors` | 5xx share of `/predict` > 1% over 10m | 10m |
 | `MlServiceLatencyP95` | `histogram_quantile(0.95, …) > 0.5` | 10m |
 | `CoverageOff` | `abs(drift_coverage - quantile) > 0.05 and drift_labeled_rows >= 100` | 0m |

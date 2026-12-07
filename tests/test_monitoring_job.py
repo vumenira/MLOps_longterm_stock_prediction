@@ -75,7 +75,7 @@ def write_requests(logs, rows):
 
 
 def test_job_pushes_metrics_and_logs_a_run_with_the_report(cluster):
-    logs, data, version = cluster
+    logs, data, _ = cluster
     write_requests(logs, 150)
     pushed = []
 
@@ -83,7 +83,7 @@ def test_job_pushes_metrics_and_logs_a_run_with_the_report(cluster):
 
     assert metrics["window_rows"] == 150 and metrics["labeled_rows"] == 1
     assert "feature_score.ret_12m" in metrics
-    assert (data / f"reference_predictions_v{version}.parquet").exists()
+    assert (data / "reference_predictions_uc9.parquet").exists()
     text = generate_latest(pushed[0]).decode()
     assert 'drift_feature_score{feature="ret_12m"}' in text
     assert "drift_model_uc_version 9.0" in text
@@ -99,12 +99,27 @@ def test_job_pushes_metrics_and_logs_a_run_with_the_report(cluster):
 
 
 def test_small_window_pushes_counts_without_loading_the_model(cluster):
-    logs, data, version = cluster
+    logs, data, _ = cluster
     write_requests(logs, 10)
     pushed = []
 
     metrics = job.run(NOW, lambda gateway, job, registry: pushed.append(registry))
 
     assert metrics == {"window_rows": 10.0, "labeled_rows": 1.0}
-    assert not (data / f"reference_predictions_v{version}.parquet").exists()
+    assert not (data / "reference_predictions_uc9.parquet").exists()
     assert "drift_feature_score" not in generate_latest(pushed[0]).decode()
+
+
+def test_metrics_are_pushed_even_when_mlflow_fails(cluster, monkeypatch):
+    logs, _, _ = cluster
+    write_requests(logs, 10)
+    pushed = []
+
+    def broken(name):
+        raise ConnectionError("mlflow down")
+
+    monkeypatch.setattr(job, "experiment_id", broken)
+    with pytest.raises(ConnectionError):
+        job.run(NOW, lambda gateway, job, registry: pushed.append(registry))
+
+    assert "drift_window_rows 10.0" in generate_latest(pushed[0]).decode()

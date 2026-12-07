@@ -137,3 +137,25 @@ def test_unwritable_log_still_returns_predictions_and_counts_errors(
     assert len(response.json()["predictions"]) == 2
     assert "request_log_errors_total 2.0" in metrics
     assert "request_log_rows_written_total 0.0" in metrics
+
+
+def test_any_log_failure_still_returns_predictions(
+    registry, log_tiny_baseline, tmp_path, monkeypatch
+):
+    from mlops_longterm_stock_prediction.serving import ml_app
+
+    version = log_tiny_baseline(NAME, LINEAGE)
+    mlflow.MlflowClient().set_registered_model_alias(NAME, "champion", version)
+
+    def broken(self, rows, predictions, model):
+        raise TypeError("not serializable")
+
+    monkeypatch.setattr(ml_app.RequestLog, "_write", broken)
+    app = create_app(NAME, "champion", request_log_dir=str(tmp_path))
+    with TestClient(app) as client:
+        assert app.state.readiness.wait(60), app.state.readiness.reason
+        response = client.post("/predict", json={"rows": [row()]})
+        metrics = client.get("/metrics").text
+
+    assert response.status_code == 200
+    assert "request_log_errors_total 1.0" in metrics

@@ -32,6 +32,15 @@ def test_window_bounds_end_at_the_job_start():
     assert (start.hour, start.minute, end.minute) == (12, 0, 10)
 
 
+def test_a_late_start_reads_the_window_of_its_tick():
+    late = datetime(2026, 12, 7, 12, 14, 37, 120, tzinfo=UTC)
+    start, end = window_bounds(late, 10)
+    assert (start, end) == (
+        datetime(2026, 12, 7, 12, 0, tzinfo=UTC),
+        datetime(2026, 12, 7, 12, 10, tzinfo=UTC),
+    )
+
+
 def test_scaled_column_is_detected_and_an_unchanged_one_is_not():
     reference, current = frame(5000, 1), frame(300, 2)
     current["ret_12m"] = current["ret_12m"] * 3 + 1

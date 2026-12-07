@@ -9,6 +9,7 @@ from mlops_longterm_stock_prediction.features.build import FEATURES
 from mlops_longterm_stock_prediction.monitoring.windows import (
     attach_labels,
     monitoring_sets,
+    parse_lines,
     read_window,
     reference_metadata,
 )
@@ -162,3 +163,8 @@ def test_only_matured_labels_are_attached():
     labeled = attach_labels(window, labels, datetime(2024, 10, 1, tzinfo=UTC))
 
     assert labeled["label"].tolist() == [0.1]
+
+
+def test_a_torn_or_invalid_line_is_skipped():
+    lines = ['{"a": 1}\n', "not json\n", "\n", '{"a": 2}\n', '{"a": 3, "b"']
+    assert parse_lines(lines) == [{"a": 1}, {"a": 2}]

@@ -1,4 +1,5 @@
 import json
+import logging
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -9,6 +10,8 @@ from mlops_longterm_stock_prediction.model.dataset import (
     excess_return_labels,
     split_by_time,
 )
+
+log = logging.getLogger("drift-monitor")
 
 QUANTILE_COLUMNS = ["q0.1", "q0.25", "q0.5", "q0.75", "q0.9"]
 REFERENCE_ROWS = 5000
@@ -103,7 +106,7 @@ def read_window(log_dir: Path, start: datetime, end: datetime) -> pd.DataFrame:
     for path in paths:
         if path.exists():
             with path.open() as handle:
-                records.extend(json.loads(line) for line in handle if line.strip())
+                records.extend(parse_lines(handle))
     if not records:
         return pd.DataFrame(columns=["time", "request_id", "ticker", "as_of"])
     frame = pd.DataFrame.from_records(records)
@@ -114,6 +117,25 @@ def read_window(log_dir: Path, start: datetime, end: datetime) -> pd.DataFrame:
     ]
     frame[numeric] = frame[numeric].apply(pd.to_numeric, errors="coerce")
     return select_window(frame, start, end)
+
+
+def parse_lines(lines) -> list[dict]:
+    """Complete JSON lines only: the service may be appending while the job reads,
+    and a torn line (half a write, or a full disk) must not stop every later run."""
+    records, skipped = [], 0
+    for line in lines:
+        if not line.endswith("\n"):
+            skipped += 1
+            continue
+        if not line.strip():
+            continue
+        try:
+            records.append(json.loads(line))
+        except json.JSONDecodeError:
+            skipped += 1
+    if skipped:
+        log.warning("skipped %d incomplete or invalid request-log lines", skipped)
+    return records
 
 
 def select_window(frame: pd.DataFrame, start: datetime, end: datetime) -> pd.DataFrame:

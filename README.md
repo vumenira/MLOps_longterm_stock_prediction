@@ -494,7 +494,7 @@ The momentum champion uses only `ret_12m`, so the drift alert watches `ret_12m`:
 | 1,000 rows | 0.142 | 88.5% |
 | **2,000 rows** | **0.12** | **99.5%** |
 
-The market has drifted since training: a clean 2,000-row window already scores a median of 0.097. A KS p-value, the first plan, detected 5.5% of the shifted windows at the same false-alarm rate. The full argument is in [design.md 6.6](docs/design.md#66-monitoring-and-alarms).
+The 5% holds by construction on the calibration windows; set on one half of the clean windows and counted on the other, it is 5.7% on average. The market has drifted since training: a clean 2,000-row window already scores a median of 0.097. A KS p-value, the first plan, detected 5.5% of the shifted windows at the same false-alarm rate. The full argument is in [design.md 6.6](docs/design.md#66-monitoring-and-alarms).
 
 ### Proof: an injected shift reaches the dashboard and the alert
 
@@ -503,19 +503,19 @@ The market has drifted since training: a clean 2,000-row window already scores a
 With `make monitor` running in another terminal (the replay posts to `localhost:18000`):
 
 ```bash
-make replay BATCH=clean
-kubectl -n stocks create job --from=cronjob/drift-monitor drift-clean-1      # or wait for the schedule
-# more than 10 minutes later, so the windows do not overlap:
-make replay BATCH=shifted
-kubectl -n stocks create job --from=cronjob/drift-monitor drift-shifted-1
+make replay BATCH=clean      # takes about 10 s; wait for the next */10 run of drift-monitor
+make replay BATCH=shifted    # after that run, so the batch lands in the next window
+kubectl -n stocks get jobs   # one run per 10-minute tick; each reads (tick - 10 min, tick]
 ```
 
-Run on 2026-12-07 (UTC):
+A run reads the window of its tick, not of the moment its pod starts, so a manual `kubectl create job --from=cronjob/drift-monitor` reads the last complete window: start one after the next tick to save waiting.
+
+Run on 2026-12-07 (UTC): the clean batch at 13:39, the shifted one at 13:50:53. The scheduled runs at 13:40 and 14:00 and the manual runs right after each batch (13:39 and 13:51, before windows were aligned to the schedule) gave the same numbers; the alert fired on the manual run of 13:51. MLflow keeps every run of the experiment `drift_monitoring`.
 
 | Window | Rows | `ret_12m` score | Drifted share | Prediction drift (median / width) | `Ret12mDrift` |
 | --- | --- | --- | --- | --- | --- |
-| clean, 13:29–13:39 | 2,004 (2,000 + the 4 smoke rows) | 0.105 | 9 of 13 | 0.162 / 0.173 | inactive |
-| shifted, 13:41–13:51 | 2,000 | **0.201** | 9 of 13 | 0.219 / 0.216 | **firing** at 13:51:12 |
+| clean, 13:30–13:40 | 2,004 (2,000 + the 4 smoke rows) | 0.105 | 9 of 13 | 0.162 / 0.173 | inactive |
+| shifted, 13:50–14:00 | 2,000 | **0.201** | 9 of 13 | 0.219 / 0.216 | **firing** (from 13:51:12) |
 
 The dashboard shows both windows: the `ret_12m` score under and over the red threshold line, the window rows and the request rate of both batches.
 

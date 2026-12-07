@@ -10,6 +10,7 @@ ML_PORT=${ML_PORT:-18000}
 LLM_PORT=${LLM_PORT:-18001}
 STARTED=$(date +%s)
 TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
 STEP_STARTED=$STARTED
 TIMINGS=()
 
@@ -60,7 +61,14 @@ secret() {
         DATABRICKS_TOKEN=$(databricks tokens create --lifetime-seconds 2592000 \
             --comment minikube -o json | python3 -c 'import json,sys; print(json.load(sys.stdin)["token_value"])')
         umask 077
-        printf 'DATABRICKS_HOST=%s\nDATABRICKS_TOKEN=%s\n' "$DATABRICKS_HOST" "$DATABRICKS_TOKEN" > "$env_file"
+        # Replace only the Databricks lines: .env may also hold the Telegram settings.
+        if [ -f "$env_file" ]; then
+            grep -v -E '^(export )?DATABRICKS_(HOST|TOKEN)=' "$env_file" > "$env_file.new" || true
+        else
+            : > "$env_file.new"
+        fi
+        printf 'DATABRICKS_HOST=%s\nDATABRICKS_TOKEN=%s\n' "$DATABRICKS_HOST" "$DATABRICKS_TOKEN" >> "$env_file.new"
+        mv "$env_file.new" "$env_file"
     fi
     kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
     kubectl -n "$NAMESPACE" create secret generic databricks \
@@ -77,7 +85,7 @@ env_value() {
     if [ -n "${!name:-}" ]; then
         printf '%s' "${!name}"
     elif [ -f "$env_file" ]; then
-        sed -n "s/^$name=//p" "$env_file" | tail -n 1
+        sed -n -E "s/^(export )?$name=//p" "$env_file" | tail -n 1 | sed -E "s/^[\"']//; s/[\"']\$//"
     fi
 }
 
@@ -88,8 +96,10 @@ alerting() {
     token=$(env_value TELEGRAM_BOT_TOKEN)
     chat=$(env_value TELEGRAM_CHAT_ID)
     if [ -n "$token" ] && [ -n "$chat" ]; then
+        # From a file, so the token never appears in the process list.
+        (umask 077 && printf '%s' "$token" > "$TMP/token")
         kubectl -n "$NAMESPACE" create secret generic telegram \
-            --from-literal=token="$token" --dry-run=client -o yaml | kubectl apply -f -
+            --from-file=token="$TMP/token" --dry-run=client -o yaml | kubectl apply -f -
         sed "s/__TELEGRAM_CHAT_ID__/$chat/" "$dir/alertmanager.yml" > "$TMP/alertmanager.yml"
         echo "alerts go to Telegram chat $chat"
     else
@@ -100,6 +110,7 @@ alerting() {
         --from-file=alertmanager.yml="$TMP/alertmanager.yml" \
         --from-file=telegram.tmpl="$dir/telegram.tmpl" \
         --dry-run=client -o yaml | kubectl apply -f -
+    rm -f "$TMP/token" "$TMP/alertmanager.yml"
 }
 
 PROMETHEUS_IMAGE=prom/prometheus:v3.5.0
@@ -140,7 +151,7 @@ port_forward() {
     PF_ML=$!
     kubectl -n "$NAMESPACE" port-forward svc/llm-service "$LLM_PORT":8000 >/dev/null 2>&1 &
     PF_LLM=$!
-    trap 'kill $PF_ML $PF_LLM 2>/dev/null || true' EXIT
+    trap 'kill $PF_ML $PF_LLM 2>/dev/null || true; rm -rf "$TMP"' EXIT
     for _ in $(seq 1 30); do
         if curl -sf "localhost:$ML_PORT/health/live" >/dev/null \
             && curl -sf "localhost:$LLM_PORT/health/live" >/dev/null; then
@@ -158,7 +169,7 @@ monitor() {
     kubectl -n "$NAMESPACE" port-forward svc/prometheus 9090:9090 >/dev/null 2>&1 &
     kubectl -n "$NAMESPACE" port-forward svc/alertmanager 9093:9093 >/dev/null 2>&1 &
     kubectl -n "$NAMESPACE" port-forward svc/ml-service "$ML_PORT":8000 >/dev/null 2>&1 &
-    trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+    trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$TMP"' EXIT
     echo "Grafana http://localhost:3000/d/drift  Prometheus http://localhost:9090"
     echo "Alertmanager http://localhost:9093  ML service http://localhost:$ML_PORT  (Ctrl-C stops)"
     wait

@@ -28,17 +28,19 @@ log = logging.getLogger("drift-monitor")
 
 
 def reference_predictions(
-    model_name: str, alias: str, version: str, reference: pd.DataFrame, cache: Path
+    model_name: str, version, reference: pd.DataFrame, cache: Path
 ) -> pd.DataFrame:
     """What the served model predicts on its own training rows, computed once per
-    model version (the cache lives on the monitoring volume)."""
-    path = cache / f"reference_predictions_v{version}.parquet"
+    model version (the cache lives on the monitoring volume). Keyed by the Unity
+    Catalog version: in-cluster numbers restart when the registry is re-created."""
+    uc_version = version.tags.get("uc_version") or f"local{version.version}"
+    path = cache / f"reference_predictions_uc{uc_version}.parquet"
     if path.exists():
         return pd.read_parquet(path)
-    model = mlflow.pyfunc.load_model(f"models:/{model_name}@{alias}")
+    model = mlflow.pyfunc.load_model(f"models:/{model_name}/{version.version}")
     predictions = model.predict(reference[FEATURES]).reset_index(drop=True)
     predictions.to_parquet(path, index=False)
-    log.info("cached reference predictions of v%s at %s", version, path)
+    log.info("cached reference predictions of UC v%s at %s", uc_version, path)
     return predictions
 
 
@@ -67,36 +69,13 @@ def run(now: datetime | None = None, pusher=push_to_gateway) -> dict[str, float]
     uc_version = version.tags.get("uc_version")
     reference = pd.read_parquet(data_dir / "reference.parquet")
     if len(window) >= min_rows:
-        predictions = reference_predictions(
-            model_name, alias, version.version, reference, data_dir
-        )
+        predictions = reference_predictions(model_name, version, reference, data_dir)
     else:
         predictions = pd.DataFrame()
     result = compute(window, reference, predictions, labeled, min_rows)
     log.info("window %s..%s: %s", start, end, result.metrics)
 
-    experiment = experiment_id(env.get("EXPERIMENT", "drift_monitoring"))
-    with mlflow.start_run(
-        experiment_id=experiment, run_name=f"window-{end:%Y%m%dT%H%M}"
-    ):
-        mlflow.log_params(
-            {
-                "window_start": start.isoformat(),
-                "window_end": end.isoformat(),
-                "window_minutes": minutes,
-                "min_rows": min_rows,
-                "model_name": model_name,
-                "model_version": version.version,
-                "uc_version": uc_version,
-            }
-        )
-        mlflow.log_metrics(result.metrics)
-        with tempfile.TemporaryDirectory() as tmp:
-            for name, snapshot in result.snapshots.items():
-                path = Path(tmp) / f"{name}.html"
-                snapshot.save_html(str(path))
-                mlflow.log_artifact(str(path), artifact_path="reports")
-
+    # Metrics first: an MLflow outage must not hide the drift numbers.
     registry = build_registry(
         result.metrics,
         window_end=end,
@@ -104,6 +83,27 @@ def run(now: datetime | None = None, pusher=push_to_gateway) -> dict[str, float]
         uc_version=int(uc_version) if uc_version else None,
     )
     push(gateway, registry, pusher)
+
+    params = {
+        "window_start": start.isoformat(),
+        "window_end": end.isoformat(),
+        "window_minutes": minutes,
+        "min_rows": min_rows,
+        "model_name": model_name,
+        "model_version": version.version,
+        "uc_version": uc_version,
+    }
+    experiment = experiment_id(env.get("EXPERIMENT", "drift_monitoring"))
+    with mlflow.start_run(
+        experiment_id=experiment, run_name=f"window-{end:%Y%m%dT%H%M}"
+    ):
+        mlflow.log_params(params)
+        mlflow.log_metrics(result.metrics)
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, snapshot in result.snapshots.items():
+                path = Path(tmp) / f"{name}.html"
+                snapshot.save_html(str(path))
+                mlflow.log_artifact(str(path), artifact_path="reports")
     return result.metrics
 
 

@@ -28,8 +28,12 @@ class DriftResult:
     snapshots: dict = field(default_factory=dict)
 
 
-def window_bounds(end: datetime, minutes: int) -> tuple[datetime, datetime]:
-    """The window is (end - minutes, end]: exclusive start, inclusive end."""
+def window_bounds(now: datetime, minutes: int) -> tuple[datetime, datetime]:
+    """(end - minutes, end] with end = `now` rounded down to the schedule, so a pod
+    that starts a few seconds or minutes late still reads the window of its tick
+    and consecutive windows neither overlap nor leave gaps."""
+    end = now.replace(second=0, microsecond=0)
+    end -= timedelta(minutes=end.minute % minutes)
     return end - timedelta(minutes=minutes), end
 
 
