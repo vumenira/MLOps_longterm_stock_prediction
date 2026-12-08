@@ -11,6 +11,7 @@ PROMPTS = (
     "explain_forecast",
     "judge",
     "generate_questions",
+    "agent_system",
 )
 
 

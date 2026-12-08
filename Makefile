@@ -1,4 +1,4 @@
-.PHONY: setup lint format-check test deploy ingest train promote reproduce index explain ask eval questions images up smoke bench down export-monitoring calibrate replay monitor
+.PHONY: setup lint format-check test deploy ingest train promote reproduce index explain ask eval questions images up smoke bench down export-monitoring calibrate replay monitor export-features agent agent-trace agent-demo agent-eval
 
 setup:
 	uv sync
@@ -44,6 +44,20 @@ eval:
 
 export-monitoring:
 	uv run python -m scripts.export_monitoring
+
+export-features:
+	uv run python -m scripts.export_features
+
+AGENT := uv run python -m mlops_longterm_stock_prediction.agent
+
+agent:
+	@$(AGENT) run $(if $(Q),--question "$(Q)") $(foreach f,$(FAULT),--fault $(f)) $(if $(TEMP),--temp $(TEMP))
+
+agent-trace:
+	@$(AGENT) trace $(RUN)
+
+agent-demo:
+	@$(AGENT) demo $(if $(TEMP),--temp $(TEMP))
 
 calibrate:
 	uv run --group monitoring python -m scripts.calibrate_threshold

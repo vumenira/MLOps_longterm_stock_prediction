@@ -39,6 +39,21 @@ class AskRequest(BaseModel):
     k: int | None = Field(default=None, ge=1, le=20)
 
 
+class RetrieveRequest(BaseModel):
+    ticker: str = Field(min_length=1)
+    query: str = Field(min_length=1, max_length=2000)
+    k: int | None = Field(default=None, ge=1, le=20)
+
+
+def unknown_ticker_response(ticker: str, tickers: set[str]) -> JSONResponse:
+    return JSONResponse(
+        {
+            "detail": f"unknown ticker {ticker}; the index has {', '.join(sorted(tickers))}"
+        },
+        status_code=422,
+    )
+
+
 def snapshot_from_volume() -> pd.DataFrame:
     local = (
         Path(os.environ.get("SNAPSHOT_DIR", DEFAULT_SNAPSHOT_DIR)) / "chunks.parquet"
@@ -123,13 +138,7 @@ def create_app(
         resources = state.resources
         if request.ticker not in resources["tickers"]:
             errors.labels(reason="unknown_ticker").inc()
-            return JSONResponse(
-                {
-                    "detail": f"unknown ticker {request.ticker}; the index has "
-                    f"{', '.join(sorted(resources['tickers']))}"
-                },
-                status_code=422,
-            )
+            return unknown_ticker_response(request.ticker, resources["tickers"])
         started = time.perf_counter()
         hits = resources["retriever"].retrieve(
             request.question, request.ticker, request.k
@@ -163,6 +172,31 @@ def create_app(
             "prompt_tokens": response.prompt_tokens,
             "completion_tokens": response.completion_tokens,
             "llm_latency_s": round(response.latency_s, 3),
+            "latency_s": round(time.perf_counter() - started, 3),
+        }
+
+    @app.post("/retrieve")
+    def retrieve(request: RetrieveRequest):
+        if not state.ready:
+            return not_ready_response(state)
+        resources = state.resources
+        if request.ticker not in resources["tickers"]:
+            return unknown_ticker_response(request.ticker, resources["tickers"])
+        started = time.perf_counter()
+        hits = resources["retriever"].retrieve(request.query, request.ticker, request.k)
+        return {
+            "ticker": request.ticker,
+            "query": request.query,
+            "index_sha": state.info["index_sha"],
+            "chunks": [
+                {
+                    "chunk_id": row.chunk_id,
+                    "section": row.section,
+                    "score": round(float(row.score), 4),
+                    "text": row.text,
+                }
+                for row in hits.itertuples(index=False)
+            ],
             "latency_s": round(time.perf_counter() - started, 3),
         }
 
