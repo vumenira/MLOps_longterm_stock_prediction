@@ -121,7 +121,7 @@
   - the scorecard row "Agent traced and evaluated | persisted traces in `eval/agent_traces/` and a 12-task evaluation run three times | Lab 5".
 
   Verify that the commands run as written from a clean shell with the cluster up.
-- [ ] 8.3 Final check: verify that `make lint`, `make format-check` and `make test` pass, that CI is green on the PR, and that `git grep` finds no token in the committed traces.
+- [x] 8.3 Final check: verify that `make lint`, `make format-check` and `make test` pass, that CI is green on the PR, and that `git grep` finds no token in the committed traces.
 
 ## Workflow follow-up
 
