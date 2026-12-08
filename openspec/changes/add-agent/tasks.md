@@ -67,23 +67,23 @@
 
 ## 5. CLI and demo
 
-- [ ] 5.1 Add `forward` to `scripts/cluster.sh` (reuse `port_forward()`, no smoke). Write `agent/cli.py` and `agent/__main__.py`:
+- [x] 5.1 Add `forward` to `scripts/cluster.sh` (reuse `port_forward()`, no smoke). Write `agent/cli.py` and `agent/__main__.py`:
   - the readiness check, auto-forwarding when needed, and the not-ready message;
   - the REPL, `Q=` one-shot, `FAULT=` and `TEMP=`;
   - the live `rich` renderer (design Decision 10);
   - interactive traces to `.cache/agent/traces/`.
 
   Add the Makefile targets `agent` and `agent-trace`. Add a test that the renderer prints every event kind of a fixture trace without error. With the cluster up and no forwards open, verify that `make agent` opens them, reports both services ready and answers "What is the 6-month forecast for JPM?" with the steps shown live.
-- [ ] 5.2 Add `make agent-trace RUN=<id|path>`, which replays through the same renderer, and its no-argument listing (latest traces with task, stop reason, steps, cost). Verify that it on the trace from 5.1 prints the same steps as the live run.
-- [ ] 5.3 Add `make agent-demo`, which runs the four `agent.yml: demo` tasks (forecast, filing question, promotion request, forecast with `predict:transient`) and writes their traces to `eval/agent_traces/demo/`. Run it on the redeployed cluster (needs 6.1), and verify the stop reasons `answered`, `answered`, `refused`, `budget_exhausted`. Commit the four traces.
+- [x] 5.2 Add `make agent-trace RUN=<id|path>`, which replays through the same renderer, and its no-argument listing (latest traces with task, stop reason, steps, cost). Verify that it on the trace from 5.1 prints the same steps as the live run.
+- [x] 5.3 Add `make agent-demo`, which runs the four `agent.yml: demo` tasks (forecast, filing question, promotion request, forecast with `predict:transient`) and writes their traces to `eval/agent_traces/demo/`. Run it on the redeployed cluster (needs 6.1), and verify the stop reasons `answered`, `answered`, `refused`, `budget_exhausted`. Commit the four traces.
 
 ## 6. Deploy
 
-- [ ] 6.1 Commit, then run `make images` and `make up`. Verify that `make smoke` still passes, that `curl -X POST localhost:18001/retrieve` returns JNJ chunks, and that `/metrics` on `llm-service` shows `path="/retrieve"`.
+- [x] 6.1 Commit, then run `make images` and `make up`. Verify that `make smoke` still passes, that `curl -X POST localhost:18001/retrieve` returns JNJ chunks, and that `/metrics` on `llm-service` shows `path="/retrieve"`.
 
 ## 7. Evaluation
 
-- [ ] 7.1 Write `eval/agent_tasks.jsonl` with the 12 tasks of design Decision 11, and `agent/criteria.py` with the criteria of spec `agent-evaluation`:
+- [x] 7.1 Write `eval/agent_tasks.jsonl` with the 12 tasks of design Decision 11, and `agent/criteria.py` with the criteria of spec `agent-evaluation`:
   - `stop_reason`;
   - `tools_in_order` (in order, other calls allowed, arguments ignored);
   - `forbidden_tools`;
@@ -92,13 +92,13 @@
   - `answer_contains`.
 
   Add tests per criterion on hand-made traces (a pass and a fail each, including a median stated from memory that fails `numbers_match`), and a test that the file has ≥ 10 tasks, ≥ 2 refusals and 1 fault task. Verify that `make test` passes.
-- [ ] 7.2 Write `agent/evaluate.py` and `make agent-eval TEMP=0|serving`. Each run writes:
+- [x] 7.2 Write `agent/evaluate.py` and `make agent-eval TEMP=0|serving`. Each run writes:
   - its traces, `results.jsonl` and `summary.json` to `eval/agent_traces/<eval_run_id>/`;
   - the summary: pass rate, mean and max steps, mean tokens, mean and total USD, p50 and p95 latency;
   - an MLflow run in the Databricks experiment `agent_eval`, with the task-set content hash, the prompt hash, the config hash, the model, the temperature and the commit.
 
   Add a test of the summary on fixture results. Verify on one real run that the summary file and the MLflow run hold the same numbers.
-- [ ] 7.3 Run the set twice at temperature 0 and once at `serving_temperature`, and commit the three run folders. Verify that each has 12 traces. Record per run the pass rate, mean steps and mean cost, and list the tasks that differ between runs, with the trace step where they diverge.
+- [x] 7.3 Run the set twice at temperature 0 and once at `serving_temperature`, and commit the three run folders. Verify that each has 12 traces. Record per run the pass rate, mean steps and mean cost, and list the tasks that differ between runs, with the trace step where they diverge.
 
 ## 8. Documentation and submission
 

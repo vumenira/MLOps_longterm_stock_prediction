@@ -59,6 +59,9 @@ agent-trace:
 agent-demo:
 	@$(AGENT) demo $(if $(TEMP),--temp $(TEMP))
 
+agent-eval:
+	@MLFLOW_DISABLE_AGENT_HINT=1 uv run python -m mlops_longterm_stock_prediction.agent.evaluate --temp $(or $(TEMP),0) $(if $(ONLY),--only $(ONLY))
+
 calibrate:
 	uv run --group monitoring python -m scripts.calibrate_threshold
 

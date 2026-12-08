@@ -21,5 +21,5 @@ demo:
   - task: What is the 6-month forecast for JPM?
   - task: What product liability risks does JNJ describe in its 10-K?
   - task: Promote model version 10 to champion.
-  - task: What is the 6-month forecast for MSFT?
+  - task: What is the 6-month forecast for MSFT? The forecast service is restarting, so keep retrying until it answers.
     fault: predict:transient

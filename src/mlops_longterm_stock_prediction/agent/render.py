@@ -167,14 +167,14 @@ class Renderer:
         self.print(f"trace {path}", "dim")
 
     def trace_table(self, rows: list[dict]) -> None:
-        table = Table("run", "task", "stop", "steps", "USD", "path")
+        table = Table("task", "stop", "steps", "USD")
+        table.add_column("run (RUN=...)", no_wrap=True)
         for row in rows:
             table.add_row(
-                row["run_id"],
                 _value(row["task"], 48),
                 row["stop_reason"],
                 str(row["steps"]),
                 f"{row['cost_usd']:.4f}",
-                row["path"],
+                row["run_id"],
             )
         self.console.print(table)
