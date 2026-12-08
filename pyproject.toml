@@ -20,6 +20,7 @@ dependencies = [
     "pyarrow>=15",
     "pyyaml>=6.0.3",
     "requests>=2.34.2",
+    "rich>=15.0.0",
     "scikit-learn>=1.9.1",
     "uvicorn>=0.54.0",
     "yfinance==1.8.0",
@@ -51,3 +52,4 @@ rnn = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]

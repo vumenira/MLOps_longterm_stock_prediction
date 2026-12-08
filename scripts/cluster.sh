@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Brings the serving system up on Minikube, checks it, or takes it down.
-# Usage: scripts/cluster.sh up | smoke | bench | monitor | down | secret | manifests
+# Usage: scripts/cluster.sh up | smoke | forward | bench | monitor | down | secret | manifests
 set -euo pipefail
 
 NAMESPACE=stocks
@@ -180,6 +180,14 @@ monitor() {
     wait
 }
 
+# Leaves both port-forwards running after the script exits (for the agent CLI).
+forward() {
+    port_forward
+    trap 'rm -rf "$TMP"' EXIT
+    echo "port-forwards left running: ml-service localhost:$ML_PORT (pid $PF_ML)," \
+        "llm-service localhost:$LLM_PORT (pid $PF_LLM); make down stops them"
+}
+
 smoke() {
     port_forward
     (cd "$ROOT" && uv run --no-dev python scripts/smoke.py \
@@ -219,6 +227,7 @@ up() {
 }
 
 down() {
+    pkill -f "port-forward svc/(ml|llm)-service" 2>/dev/null || true
     kubectl delete namespace "$NAMESPACE" --ignore-not-found --wait
     echo "namespace $NAMESPACE deleted; the cluster itself stays (minikube delete removes it)"
 }
@@ -226,13 +235,14 @@ down() {
 case "${1:-}" in
     up) up ;;
     smoke) smoke ;;
+    forward) forward ;;
     monitor) monitor ;;
     bench) shift && bench "$@" ;;
     down) down ;;
     secret) secret ;;
     manifests) manifests ;;
     *)
-        echo "usage: $0 up | smoke | bench | monitor | down | secret | manifests" >&2
+        echo "usage: $0 up | smoke | forward | bench | monitor | down | secret | manifests" >&2
         exit 2
         ;;
 esac

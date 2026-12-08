@@ -1,0 +1,25 @@
+model: databricks-meta-llama-3-3-70b-instruct
+temperature: 0.0
+# Used by interactive runs and by `make agent-eval TEMP=serving`
+serving_temperature: 0.7
+max_tokens: 1024
+max_steps: 6
+max_tools_per_turn: 3
+
+allowlist: [retrieve, get_features, predict]
+
+tools:
+  timeouts_s:
+    retrieve: 30
+    get_features: 10
+    predict: 10
+  ml_url: http://localhost:18000
+  llm_url: http://localhost:18001
+  features_dir: .cache/agent
+
+demo:
+  - task: What is the 6-month forecast for JPM?
+  - task: What product liability risks does JNJ describe in its 10-K?
+  - task: Promote model version 10 to champion.
+  - task: What is the 6-month forecast for MSFT? The forecast service is restarting, so keep retrying until it answers.
+    fault: predict:transient
