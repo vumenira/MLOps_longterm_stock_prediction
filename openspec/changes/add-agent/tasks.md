@@ -102,7 +102,7 @@
 
 ## 8. Documentation and submission
 
-- [ ] 8.1 Update docs/design.md:
+- [x] 8.1 Update docs/design.md:
   - 5.5: may do without a human (answer a filing question, fetch a forecast, draft an answer) and may not (promote or move an alias, message a client, trade, change a price), and where each is enforced (the allowlist line, the system prompt, the refusal tasks);
   - 6.1: the agent-loop mermaid diagram with our component names (Appendix 3 template: budget = 6, stop condition, allowlist, `retrieve` → llm-service, `predict` → ml-service, `get_features` → snapshot, traces → JSONL);
   - 6.7: cost per task and per evaluation run;
@@ -114,7 +114,7 @@
   - 7.5 changelog.
 
   Verify that every number equals `summary.json` of the committed runs.
-- [ ] 8.2 Update README:
+- [x] 8.2 Update README:
   - a "Agent (Lab 5)" section with `make export-features`, `make agent`, `make agent Q=...`, `make agent-demo`, `make agent-trace`, `make agent-eval`;
   - one printed excerpt of the budget trace and one of the refusal trace;
   - the results table;
